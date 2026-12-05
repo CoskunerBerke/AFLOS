@@ -1,0 +1,607 @@
+"""Aid Request Intake, Triage Listing, and Public Tracking API routes (US-01, US-02).
+
+Endpoints:
+- ``POST /api/v1/requests``: Submit citizen/field aid request, validate geo bounds,
+  auto-match nearest active AidZone, compute deterministic TriageScore, issue a
+  unique tracking code (``AFLOS-TRK-XXXXXXXX``), record AuditEntry, and support
+  ``Idempotency-Key`` replay deduplication.
+- ``GET /api/v1/requests``: List requests ordered by ``priority_score DESC`` with
+  filtering by category, lifecycle state, review status, and zone.
+- ``GET /api/v1/requests/track/{tracking_code}``: KVKK-compliant citizen status
+  tracking via SHA-256 token lookup (compatible with seeded ``AFLOS-TRK-0001..0020``).
+- ``GET /api/v1/requests/{request_id}``: Retrieve single request detail with triage
+  breakdown and itemized supply lines.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import string
+import uuid
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, Query, Response, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.deps import get_db
+from app.api.errors import APIError
+from app.models.entities import (
+    AID_CATEGORIES,
+    AID_REQUEST_STATES,
+    REVIEW_STATUSES,
+    AidRequest,
+    AidRequestLine,
+    AidZone,
+    AuditEntry,
+    IdempotencyRecord,
+    TriageScore,
+    utcnow,
+)
+from app.schemas.common import ErrorEnvelope
+from app.schemas.requests import (
+    AidRequestCreatedReceipt,
+    AidRequestCreateInput,
+    AidRequestDetailOut,
+    AidRequestLineOut,
+    AidRequestListOut,
+    AidRequestTrackingOut,
+    DuplicateClusterHintOut,
+    TriageSummaryOut,
+)
+from app.services.triage import TriageService, haversine_meters, priority_to_band
+
+router = APIRouter(prefix="/requests", tags=["Aid Requests & Triage"])
+
+# Türkiye operational bounding box (US-01 Gherkin AC: ERR_GEO_OUT_OF_BOUNDS)
+TR_LAT_MIN, TR_LAT_MAX = 35.80, 42.20
+TR_LON_MIN, TR_LON_MAX = 25.60, 44.90
+AUTO_ZONE_MAX_DISTANCE_METERS = 150_000.0  # 150 km radius for automatic zone matching
+
+DEFAULT_CATEGORY_ITEMS: dict[str, tuple[str, str]] = {
+    "MEDICAL": ("Acil Travma ve İlk Yardım Kiti", "kutu"),
+    "SEARCH_AND_RESCUE": ("Arama Kurtarma Ekip Desteği", "ekip"),
+    "SHELTER": ("Kışlık Afet Çadırı", "adet"),
+    "WATER": ("İçme Suyu Paketi", "paket"),
+    "FOOD": ("Hazır Gıda Kumanya Paketi", "koli"),
+    "HYGIENE": ("Temel Hijyen Seti", "paket"),
+    "POWER_HEATING": ("Taşınabilir Isıtıcı / Güç Desteği", "adet"),
+}
+
+_TRACKING_ALPHABET = string.ascii_uppercase + string.digits
+
+
+def _strict_turkey_bounds_enabled() -> bool:
+    return os.getenv("AFLOS_STRICT_TR_BOUNDS", "true").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def _validate_geo_bounds(latitude: float, longitude: float) -> None:
+    if _strict_turkey_bounds_enabled():
+        if not (TR_LAT_MIN <= latitude <= TR_LAT_MAX) or not (
+            TR_LON_MIN <= longitude <= TR_LON_MAX
+        ):
+            raise APIError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="ERR_GEO_OUT_OF_BOUNDS",
+                message=(
+                    "Coordinates fall outside Türkiye operational boundaries "
+                    f"(lat {TR_LAT_MIN}..{TR_LAT_MAX}, lon {TR_LON_MIN}..{TR_LON_MAX})."
+                ),
+                details={"latitude": latitude, "longitude": longitude},
+            )
+
+
+def _hash_tracking_code(tracking_code: str) -> str:
+    normalized = tracking_code.strip().upper()
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _generate_unique_tracking_code(session: Session) -> tuple[str, str]:
+    """Generate a collision-free ``AFLOS-TRK-XXXXXXXX`` code and its SHA-256 digest."""
+    for _ in range(10):
+        suffix = "".join(secrets.choice(_TRACKING_ALPHABET) for _ in range(8))
+        code = f"AFLOS-TRK-{suffix}"
+        digest = _hash_tracking_code(code)
+        exists = session.scalar(
+            select(AidRequest.id).where(AidRequest.tracking_token_hash == digest)
+        )
+        if exists is None:
+            return code, digest
+    raise RuntimeError("Unable to generate unique tracking code after 10 attempts.")
+
+
+def _quantize_kvkk_coord(coord: float | Decimal) -> float:
+    """Quantize coordinate to 0.005 degree step (~500m) for KVKK public privacy."""
+    val = float(coord)
+    return round(round(val / 0.005) * 0.005, 4)
+
+
+def _resolve_zone_id(
+    session: Session,
+    explicit_zone_id: Optional[uuid.UUID],
+    latitude: float,
+    longitude: float,
+) -> Optional[uuid.UUID]:
+    if explicit_zone_id is not None:
+        zone = session.get(AidZone, explicit_zone_id)
+        if zone is None or zone.status != "ACTIVE":
+            raise APIError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                code="ERR_ZONE_NOT_FOUND",
+                message="Specified aid zone does not exist or is inactive.",
+                details={"zone_id": str(explicit_zone_id)},
+            )
+        return zone.id
+
+    active_zones = session.scalars(
+        select(AidZone).where(AidZone.status == "ACTIVE")
+    ).all()
+    best_zone_id: Optional[uuid.UUID] = None
+    best_dist = AUTO_ZONE_MAX_DISTANCE_METERS
+    for zone in active_zones:
+        dist = haversine_meters(latitude, longitude, zone.latitude, zone.longitude)
+        if dist <= best_dist:
+            best_dist = dist
+            best_zone_id = zone.id
+    return best_zone_id
+
+
+def _serialize_triage(triage_row: Optional[TriageScore]) -> Optional[TriageSummaryOut]:
+    if triage_row is None:
+        return None
+    band, color = priority_to_band(triage_row.priority_score)
+    return TriageSummaryOut(
+        priority_score=triage_row.priority_score,
+        urgency_score=float(triage_row.urgency_score),
+        priority_band=band,  # type: ignore[arg-type]
+        severity_color=color,
+        rationale=triage_row.rationale,
+        computed_at=triage_row.computed_at,
+    )
+
+
+def _serialize_detail(req: AidRequest) -> AidRequestDetailOut:
+    return AidRequestDetailOut(
+        id=req.id,
+        zone_id=req.zone_id,
+        zone_name=req.zone.name if req.zone is not None else None,
+        category=req.category,
+        description=req.description,
+        affected_people=req.affected_people,
+        has_infants=req.has_infants,
+        has_elderly=req.has_elderly,
+        has_injured=req.has_injured,
+        review_status=req.review_status,  # type: ignore[arg-type]
+        lifecycle_state=req.lifecycle_state,  # type: ignore[arg-type]
+        latitude=float(req.latitude),
+        longitude=float(req.longitude),
+        has_contact_phone=req.contact_phone_encrypted is not None,
+        triage=_serialize_triage(req.triage_score),
+        items=[
+            AidRequestLineOut(
+                id=line.id,
+                category=line.category,
+                item_name=line.item_name,
+                quantity=float(line.quantity),
+                unit=line.unit,
+            )
+            for line in req.lines
+        ],
+        submitted_at=req.submitted_at,
+    )
+
+
+@router.post(
+    "",
+    response_model=AidRequestCreatedReceipt,
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit an emergency aid request with automatic triage (US-01, US-02)",
+    responses={
+        400: {
+            "model": ErrorEnvelope,
+            "description": "Coordinate out of Türkiye bounds (ERR_GEO_OUT_OF_BOUNDS).",
+        },
+        404: {
+            "model": ErrorEnvelope,
+            "description": "Referenced AidZone not found or inactive.",
+        },
+        409: {
+            "model": ErrorEnvelope,
+            "description": "Idempotency-Key reused with different request payload.",
+        },
+    },
+)
+def submit_aid_request(
+    payload: AidRequestCreateInput,
+    idempotency_key: Optional[str] = Header(
+        default=None,
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=128,
+        description="Optional client deduplication key (24h replay window).",
+    ),
+    db: Session = Depends(get_db),
+) -> AidRequestCreatedReceipt:
+    """Persist a citizen/field emergency aid request, compute triage, and issue tracking code."""
+    _validate_geo_bounds(payload.latitude, payload.longitude)
+
+    now = utcnow()
+    canonical_json = json.dumps(
+        payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+    )
+    payload_hash = hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
+
+    if idempotency_key is not None:
+        existing_idem = db.scalar(
+            select(IdempotencyRecord).where(
+                IdempotencyRecord.actor_scope == "PUBLIC",
+                IdempotencyRecord.http_method == "POST",
+                IdempotencyRecord.path == "/api/v1/requests",
+                IdempotencyRecord.idempotency_key == idempotency_key,
+            )
+        )
+        if existing_idem is not None:
+            exp = existing_idem.expires_at
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp > now:
+                if existing_idem.payload_hash != payload_hash:
+                    raise APIError(
+                        status_code=status.HTTP_409_CONFLICT,
+                        code="IDEMPOTENCY_CONFLICT",
+                        message="Idempotency-Key was already used with a different request payload.",
+                    )
+                return AidRequestCreatedReceipt.model_validate(existing_idem.result)
+            db.delete(existing_idem)
+            db.flush()
+
+    resolved_zone_id = _resolve_zone_id(
+        db, payload.zone_id, payload.latitude, payload.longitude
+    )
+
+    duplicate_match = TriageService.find_spatial_duplicate(
+        db,
+        category=payload.category,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        reference_time=now,
+    )
+
+    tracking_code, token_hash = _generate_unique_tracking_code(db)
+    encrypted_phone = (
+        f"enc:{payload.contact_phone}".encode("utf-8")
+        if payload.contact_phone is not None
+        else None
+    )
+
+    aid_request = AidRequest(
+        zone_id=resolved_zone_id,
+        category=payload.category,
+        description=payload.description,
+        affected_people=payload.affected_people,
+        has_infants=payload.has_infants,
+        has_elderly=payload.has_elderly,
+        has_injured=payload.has_injured,
+        review_status="PENDING_VERIFICATION",
+        lifecycle_state="PENDING",
+        latitude=Decimal(f"{payload.latitude:.6f}"),
+        longitude=Decimal(f"{payload.longitude:.6f}"),
+        contact_phone_encrypted=encrypted_phone,
+        tracking_token_hash=token_hash,
+        submitted_at=now,
+    )
+    db.add(aid_request)
+    db.flush()
+
+    if payload.items:
+        for item in payload.items:
+            db.add(
+                AidRequestLine(
+                    request_id=aid_request.id,
+                    category=item.category or payload.category,
+                    item_name=item.item_name,
+                    quantity=item.quantity,
+                    unit=item.unit,
+                )
+            )
+    else:
+        default_name, default_unit = DEFAULT_CATEGORY_ITEMS[payload.category]
+        default_qty = (
+            Decimal("1")
+            if payload.category == "SEARCH_AND_RESCUE"
+            else Decimal(str(payload.affected_people))
+        )
+        db.add(
+            AidRequestLine(
+                request_id=aid_request.id,
+                category=payload.category,
+                item_name=default_name,
+                quantity=default_qty,
+                unit=default_unit,
+            )
+        )
+
+    triage_record, triage_calc = TriageService.evaluate_and_attach(
+        db,
+        aid_request,
+        severe_weather=payload.severe_weather,
+        computed_at=now,
+    )
+
+    db.add(
+        AuditEntry(
+            actor_id=None,
+            entity_type="AidRequest",
+            entity_id=aid_request.id,
+            action="AID_REQUEST_SUBMITTED",
+            occurred_at=now,
+            payload={
+                "category": aid_request.category,
+                "affected_people": aid_request.affected_people,
+                "priority_score": triage_calc.priority_score,
+                "urgency_score": str(triage_calc.urgency_score),
+                "zone_id": str(resolved_zone_id) if resolved_zone_id else None,
+                "duplicate_of": (
+                    str(duplicate_match.primary_request_id)
+                    if duplicate_match is not None
+                    else None
+                ),
+            },
+        )
+    )
+
+    receipt = AidRequestCreatedReceipt(
+        id=aid_request.id,
+        tracking_code=tracking_code,
+        zone_id=resolved_zone_id,
+        category=aid_request.category,
+        affected_people=aid_request.affected_people,
+        review_status="PENDING_VERIFICATION",
+        lifecycle_state="PENDING",
+        triage=TriageSummaryOut(
+            priority_score=triage_calc.priority_score,
+            urgency_score=float(triage_calc.urgency_score),
+            priority_band=triage_calc.priority_band,  # type: ignore[arg-type]
+            severity_color=triage_calc.severity_color,
+            rationale=triage_calc.rationale,
+            computed_at=triage_record.computed_at,
+        ),
+        duplicate_cluster=(
+            DuplicateClusterHintOut(
+                primary_request_id=duplicate_match.primary_request_id,
+                distance_meters=duplicate_match.distance_meters,
+                confidence_score=duplicate_match.confidence_score,
+            )
+            if duplicate_match is not None
+            else None
+        ),
+        submitted_at=aid_request.submitted_at,
+    )
+
+    if idempotency_key is not None:
+        db.add(
+            IdempotencyRecord(
+                actor_scope="PUBLIC",
+                http_method="POST",
+                path="/api/v1/requests",
+                idempotency_key=idempotency_key,
+                payload_hash=payload_hash,
+                result=receipt.model_dump(mode="json"),
+                expires_at=now + timedelta(hours=24),
+            )
+        )
+
+    db.commit()
+    return receipt
+
+
+@router.get(
+    "",
+    response_model=AidRequestListOut,
+    summary="List aid requests ordered by algorithmic triage priority (US-02)",
+)
+def list_aid_requests(
+    response: Response,
+    page: int = Query(default=1, ge=1, description="1-based page index."),
+    page_size: int = Query(default=20, ge=1, le=100, description="Items per page."),
+    category: Optional[str] = Query(
+        default=None, description=f"Filter by category ({', '.join(AID_CATEGORIES)})."
+    ),
+    lifecycle_state: Optional[str] = Query(
+        default=None,
+        description=f"Filter by lifecycle state ({', '.join(AID_REQUEST_STATES)}).",
+    ),
+    review_status: Optional[str] = Query(
+        default=None,
+        description=f"Filter by review status ({', '.join(REVIEW_STATUSES)}).",
+    ),
+    zone_id: Optional[uuid.UUID] = Query(default=None, description="Filter by AidZone UUID."),
+    min_priority: Optional[int] = Query(
+        default=None, ge=0, le=100, description="Minimum triage priority score (0-100)."
+    ),
+    db: Session = Depends(get_db),
+) -> AidRequestListOut:
+    """Return paginated aid requests sorted highest triage priority first."""
+    response.headers["Cache-Control"] = "no-store"
+
+    filters = []
+    if category is not None:
+        cat_upper = category.strip().upper()
+        if cat_upper not in AID_CATEGORIES:
+            raise APIError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="ERR_INVALID_CATEGORY",
+                message=f"Unsupported category '{category}'.",
+            )
+        filters.append(AidRequest.category == cat_upper)
+
+    if lifecycle_state is not None:
+        state_upper = lifecycle_state.strip().upper()
+        if state_upper not in AID_REQUEST_STATES:
+            raise APIError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="ERR_INVALID_STATE",
+                message=f"Unsupported lifecycle_state '{lifecycle_state}'.",
+            )
+        filters.append(AidRequest.lifecycle_state == state_upper)
+
+    if review_status is not None:
+        rev_upper = review_status.strip().upper()
+        if rev_upper not in REVIEW_STATUSES:
+            raise APIError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="ERR_INVALID_REVIEW_STATUS",
+                message=f"Unsupported review_status '{review_status}'.",
+            )
+        filters.append(AidRequest.review_status == rev_upper)
+
+    if zone_id is not None:
+        filters.append(AidRequest.zone_id == zone_id)
+
+    base_stmt = select(AidRequest).outerjoin(
+        TriageScore, TriageScore.request_id == AidRequest.id
+    )
+    count_stmt = (
+        select(func.count(AidRequest.id))
+        .select_from(AidRequest)
+        .outerjoin(TriageScore, TriageScore.request_id == AidRequest.id)
+    )
+
+    if min_priority is not None:
+        filters.append(TriageScore.priority_score >= min_priority)
+
+    if filters:
+        base_stmt = base_stmt.where(*filters)
+        count_stmt = count_stmt.where(*filters)
+
+    total = db.scalar(count_stmt) or 0
+    offset = (page - 1) * page_size
+
+    rows = db.scalars(
+        base_stmt.options(
+            selectinload(AidRequest.triage_score),
+            selectinload(AidRequest.lines),
+            selectinload(AidRequest.zone),
+        )
+        .order_by(
+            func.coalesce(TriageScore.priority_score, 0).desc(),
+            AidRequest.submitted_at.desc(),
+        )
+        .offset(offset)
+        .limit(page_size)
+    ).all()
+
+    return AidRequestListOut(
+        items=[_serialize_detail(row) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get(
+    "/track/{tracking_code}",
+    response_model=AidRequestTrackingOut,
+    summary="Track an aid request anonymously using its tracking token (US-01)",
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "Tracking code does not match any recorded AidRequest.",
+        }
+    },
+)
+def track_aid_request(
+    tracking_code: str,
+    db: Session = Depends(get_db),
+) -> AidRequestTrackingOut:
+    """Look up request status by tracking token without exposing PII or exact coordinates."""
+    normalized_code = tracking_code.strip().upper()
+    digest = _hash_tracking_code(normalized_code)
+
+    req = db.scalar(
+        select(AidRequest)
+        .options(
+            selectinload(AidRequest.triage_score),
+            selectinload(AidRequest.lines),
+            selectinload(AidRequest.zone),
+        )
+        .where(AidRequest.tracking_token_hash == digest)
+    )
+    if req is None:
+        raise APIError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="ERR_TRACKING_CODE_NOT_FOUND",
+            message="No aid request found for the provided tracking code.",
+        )
+
+    band: Optional[str] = None
+    if req.triage_score is not None:
+        band, _ = priority_to_band(req.triage_score.priority_score)
+
+    return AidRequestTrackingOut(
+        id=req.id,
+        tracking_code=normalized_code,
+        zone_name=req.zone.name if req.zone is not None else None,
+        category=req.category,
+        affected_people=req.affected_people,
+        review_status=req.review_status,  # type: ignore[arg-type]
+        lifecycle_state=req.lifecycle_state,  # type: ignore[arg-type]
+        approximate_latitude=_quantize_kvkk_coord(req.latitude),
+        approximate_longitude=_quantize_kvkk_coord(req.longitude),
+        priority_band=band,  # type: ignore[arg-type]
+        items=[
+            AidRequestLineOut(
+                id=line.id,
+                category=line.category,
+                item_name=line.item_name,
+                quantity=float(line.quantity),
+                unit=line.unit,
+            )
+            for line in req.lines
+        ],
+        submitted_at=req.submitted_at,
+    )
+
+
+@router.get(
+    "/{request_id}",
+    response_model=AidRequestDetailOut,
+    summary="Retrieve single aid request detail with triage score",
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "AidRequest UUID not found.",
+        }
+    },
+)
+def get_aid_request(
+    request_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> AidRequestDetailOut:
+    """Return full detail for a specific ``AidRequest`` by UUID."""
+    req = db.scalar(
+        select(AidRequest)
+        .options(
+            selectinload(AidRequest.triage_score),
+            selectinload(AidRequest.lines),
+            selectinload(AidRequest.zone),
+        )
+        .where(AidRequest.id == request_id)
+    )
+    if req is None:
+        raise APIError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="ERR_REQUEST_NOT_FOUND",
+            message=f"Aid request '{request_id}' was not found.",
+        )
+    return _serialize_detail(req)
