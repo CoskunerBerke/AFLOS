@@ -116,7 +116,8 @@ class TriageService:
         normalized_category = category.strip().upper()
         if normalized_category not in AID_CATEGORIES:
             raise ValueError(
-                f"Unsupported aid category '{category}'. Expected one of {AID_CATEGORIES}."
+                f"Unsupported aid category '{category}'. "
+                f"Expected one of {AID_CATEGORIES}."
             )
         if affected_people < 1:
             raise ValueError("affected_people must be at least 1.")
@@ -168,7 +169,7 @@ class TriageService:
         severe_weather: bool = False,
         computed_at: Optional[datetime] = None,
     ) -> tuple[TriageScore, TriageResult]:
-        """Compute triage score, persist/update ``TriageScore``, and sync ``AidRequest``."""
+        """Compute triage score, persist ``TriageScore``, and sync ``AidRequest``."""
         result = cls.calculate(
             category=aid_request.category,
             affected_people=aid_request.affected_people,
@@ -245,7 +246,9 @@ class TriageService:
             if cand_time < cutoff:
                 continue
 
-            dist = haversine_meters(lat_f, lon_f, candidate.latitude, candidate.longitude)
+            dist = haversine_meters(
+                lat_f, lon_f, candidate.latitude, candidate.longitude
+            )
             if dist <= radius_meters:
                 confidence = round(max(0.5, 1.0 - (dist / (radius_meters * 2.0))), 2)
                 if closest_match is None or dist < closest_match.distance_meters:

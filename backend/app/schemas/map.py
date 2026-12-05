@@ -47,7 +47,7 @@ class MapLayersResponse(BaseModel):
     generated_at: datetime
     privacy_blurred: bool = Field(
         default=False,
-        description="True when request coordinates are quantized (~500m) for KVKK privacy.",
+        description="True when request coords are quantized (~500m) for KVKK.",
     )
     summary: MapLayersSummary
     features: list[GeoJSONFeature]

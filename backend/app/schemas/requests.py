@@ -1,13 +1,13 @@
-"""Pydantic v2 request/response DTOs for Citizen Aid Requests & Triage (US-01, US-02)."""
+"""Pydantic v2 DTOs for Citizen Aid Requests & Triage (US-01, US-02)."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 AidCategoryLiteral = Literal[
     "MEDICAL",
@@ -20,6 +20,7 @@ AidCategoryLiteral = Literal[
 ]
 
 ReviewStatusLiteral = Literal["PENDING_VERIFICATION", "VERIFIED", "REJECTED"]
+ReviewDecisionLiteral = Literal["VERIFIED", "REJECTED"]
 
 LifecycleStateLiteral = Literal[
     "PENDING",
@@ -67,14 +68,14 @@ class AidRequestCreateInput(BaseModel):
         ...,
         ge=-90.0,
         le=90.0,
-        description="WGS-84 latitude coordinate.",
+        description="WGS-84 latitude coordinate (also accepts lat or location.lat).",
         examples=[36.2023],
     )
     longitude: float = Field(
         ...,
         ge=-180.0,
         le=180.0,
-        description="WGS-84 longitude coordinate.",
+        description="WGS-84 longitude coordinate (also accepts lng or location.lng).",
         examples=[36.1613],
     )
     affected_people: int = Field(
@@ -98,28 +99,50 @@ class AidRequestCreateInput(BaseModel):
         default=False,
         description="True if exposed to sub-zero or severe weather conditions.",
     )
+    address: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="Optional street/neighborhood address text from web form.",
+        examples=["Odabaşı Mah. Atatürk Bulvarı No:12 Antakya/Hatay"],
+    )
     description: Optional[str] = Field(
         default=None,
         max_length=2000,
-        description="Address, landmark, or situational notes.",
-        examples=["Odabaşı Mah. Atatürk Bulvarı yakını, 2 aile açık alanda."],
+        description="Situational notes or landmark details.",
+        examples=["2 aile açık alanda bekliyor."],
     )
     contact_phone: Optional[str] = Field(
         default=None,
         min_length=7,
         max_length=24,
-        description="Optional survivor phone (stored encrypted, never publicly exposed).",
+        description="Optional survivor phone (encrypted at rest, never public).",
         examples=["+905551234567"],
     )
     zone_id: Optional[uuid.UUID] = Field(
         default=None,
-        description="Optional explicit AidZone UUID; auto-matched to nearest active zone if omitted.",
+        description="Optional explicit AidZone UUID; auto-matched if omitted.",
     )
     items: list[AidRequestLineInput] = Field(
         default_factory=list,
         max_length=25,
-        description="Optional itemized supply lines; a default line is generated if omitted.",
+        description="Optional supply lines; a default line is created if omitted.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_coordinate_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        normalized = dict(data)
+        loc = normalized.get("location")
+        if isinstance(loc, dict):
+            normalized.setdefault("latitude", loc.get("lat", loc.get("latitude")))
+            normalized.setdefault("longitude", loc.get("lng", loc.get("longitude")))
+        if "latitude" not in normalized and "lat" in normalized:
+            normalized["latitude"] = normalized["lat"]
+        if "longitude" not in normalized and "lng" in normalized:
+            normalized["longitude"] = normalized["lng"]
+        return normalized
 
     @field_validator("contact_phone")
     @classmethod
@@ -131,6 +154,36 @@ class AidRequestCreateInput(BaseModel):
         if len(digits) < 7 or len(digits) > 15:
             raise ValueError("contact_phone must contain between 7 and 15 digits.")
         return cleaned
+
+    def resolved_description(self) -> Optional[str]:
+        """Combine optional ``address`` and ``description`` cleanly for persistence."""
+        if self.address and self.description:
+            if self.address in self.description:
+                return self.description
+            return f"{self.address} — {self.description}"
+        return self.address or self.description
+
+
+class AidRequestReviewInput(BaseModel):
+    """Coordinator verification/rejection payload for triage approval (US-02)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    decision: ReviewDecisionLiteral = Field(
+        ...,
+        description="Coordinator review decision (VERIFIED or REJECTED).",
+        examples=["VERIFIED"],
+    )
+    reason: Optional[str] = Field(
+        default=None,
+        max_length=1000,
+        description="Coordinator review note recorded in immutable audit trail.",
+        examples=["Saha teyidi alındı, acil sevk uygun."],
+    )
+    zone_id: Optional[uuid.UUID] = Field(
+        default=None,
+        description="Optional AidZone override assigned during coordinator review.",
+    )
 
 
 class AidRequestLineOut(BaseModel):
@@ -154,13 +207,13 @@ class TriageSummaryOut(BaseModel):
     severity_color: str = Field(..., examples=["red"])
     rationale: str = Field(
         ...,
-        examples=["category=MEDICAL (+50); affected_people=4 (+8); injured (+15); infants (+10)"],
+        examples=["category=MEDICAL (+50); affected_people=4 (+8); injured (+15)"],
     )
     computed_at: datetime
 
 
 class DuplicateClusterHintOut(BaseModel):
-    """Metadata when a newly submitted request falls within 50m/6h of an existing request."""
+    """Metadata when a request falls within 50m/6h of an existing request."""
 
     is_duplicate_cluster: bool = True
     primary_request_id: uuid.UUID

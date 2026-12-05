@@ -14,7 +14,7 @@ from app.services.triage import TriageService, haversine_meters
 
 
 def test_triage_matches_seed_baseline_across_all_categories() -> None:
-    """TriageService default calculation must match seeds.py _compute_seed_triage 1-to-1."""
+    """Default calculation matches seeds.py _compute_seed_triage 1-to-1."""
     combos = [
         (1, False, False, False),
         (6, True, True, True),
@@ -39,7 +39,7 @@ def test_triage_matches_seed_baseline_across_all_categories() -> None:
 
 
 def test_triage_vulnerable_demographics_and_ceiling_clamp() -> None:
-    """Search-and-rescue with injured, infants, elderly, and large group clamps at 100 / 10.0."""
+    """SAR with injured, infants, elderly, and large group clamps at 100 / 10.0."""
     res = TriageService.calculate(
         category="SEARCH_AND_RESCUE",
         affected_people=25,
@@ -57,7 +57,7 @@ def test_triage_vulnerable_demographics_and_ceiling_clamp() -> None:
 
 
 def test_triage_single_water_request_is_medium_or_low_priority() -> None:
-    """Single-person water request without vulnerability flags yields moderate score."""
+    """Single-person water request without vulnerability yields moderate score."""
     res = TriageService.calculate(category="WATER", affected_people=1)
     assert res.priority_score == 34  # 32 base + 2 person
     assert res.urgency_score == Decimal("3.4")
@@ -66,7 +66,7 @@ def test_triage_single_water_request_is_medium_or_low_priority() -> None:
 
 
 def test_triage_sub_zero_weather_with_infant_exceeds_8_5_urgency() -> None:
-    """US-02 Gherkin AC: infant_present + sub_zero_weather yields urgency >= 8.5 / 10.0."""
+    """US-02 AC: infant_present + sub_zero_weather yields urgency >= 8.5."""
     res = TriageService.calculate(
         category="SHELTER",
         affected_people=3,
@@ -87,7 +87,7 @@ def test_triage_rejects_invalid_category_or_zero_people() -> None:
 
 
 def test_evaluate_and_attach_persists_triage_score(db_session: Session) -> None:
-    """evaluate_and_attach creates a TriageScore ORM entity and syncs urgency_score."""
+    """evaluate_and_attach creates a TriageScore ORM entity and syncs urgency."""
     req = AidRequest(
         category="MEDICAL",
         description="Acil yaralı müdahalesi",
@@ -112,7 +112,7 @@ def test_evaluate_and_attach_persists_triage_score(db_session: Session) -> None:
 
 
 def test_spatial_duplicate_detection_within_50m_and_6h(db_session: Session) -> None:
-    """US-02 Gherkin AC: second request within 50m and 6h for same category is flagged."""
+    """US-02 AC: second request within 50m and 6h for same category is flagged."""
     now = utcnow()
     primary = AidRequest(
         category="WATER",

@@ -86,7 +86,7 @@ def _blur_coord(value: Decimal | float, blur: bool) -> float:
 @router.get(
     "/layers",
     response_model=MapLayersResponse,
-    summary="Fetch GeoJSON FeatureCollection of active aid requests, warehouses, and zones (US-03)",
+    summary="Fetch GeoJSON layers of active requests, warehouses, and zones (US-03)",
     responses={
         400: {
             "model": ErrorEnvelope,
@@ -123,7 +123,7 @@ def get_map_layers(
     ),
     db: Session = Depends(get_db),
 ) -> MapLayersResponse:
-    """Return Leaflet-ready GeoJSON FeatureCollection with triage & capacity properties."""
+    """Return Leaflet GeoJSON FeatureCollection with triage & capacity data."""
     selected_layers = _parse_layers(layers)
 
     normalized_category: Optional[str] = None
@@ -187,6 +187,17 @@ def get_map_layers(
             critical_requests_count += 1
 
         if "requests" in selected_layers:
+            color_hex_map = {
+                "red": "#DC2626",
+                "orange": "#EA580C",
+                "yellow": "#CA8A04",
+                "green": "#16A34A",
+            }
+            sub_ts = req.submitted_at
+            if sub_ts.tzinfo is None:
+                from datetime import timezone
+
+                sub_ts = sub_ts.replace(tzinfo=timezone.utc)
             lon = _blur_coord(req.longitude, privacy_blur)
             lat = _blur_coord(req.latitude, privacy_blur)
             features.append(
@@ -209,7 +220,8 @@ def get_map_layers(
                         "urgency_score": u_score,
                         "priority_band": band,
                         "marker_color": marker_color,
-                        "submitted_at": req.submitted_at.isoformat(),
+                        "marker_hex": color_hex_map.get(marker_color, "#2563EB"),
+                        "submitted_at": sub_ts.isoformat(),
                     },
                 )
             )
@@ -258,7 +270,10 @@ def get_map_layers(
                 GeoJSONFeature(
                     id=f"warehouse:{wh.id}",
                     geometry=GeoJSONPointGeometry(
-                        coordinates=(round(float(wh.longitude), 6), round(float(wh.latitude), 6))
+                        coordinates=(
+                            round(float(wh.longitude), 6),
+                            round(float(wh.latitude), 6),
+                        )
                     ),
                     properties={
                         "layer_type": "warehouse",
@@ -308,7 +323,10 @@ def get_map_layers(
                 GeoJSONFeature(
                     id=f"aid_zone:{z.id}",
                     geometry=GeoJSONPointGeometry(
-                        coordinates=(round(float(z.longitude), 6), round(float(z.latitude), 6))
+                        coordinates=(
+                            round(float(z.longitude), 6),
+                            round(float(z.latitude), 6),
+                        )
                     ),
                     properties={
                         "layer_type": "aid_zone",

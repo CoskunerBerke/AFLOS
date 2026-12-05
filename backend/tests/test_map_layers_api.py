@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.seeds import seed_database, seed_uuid
 from app.db.session import create_db_engine, create_session_factory, init_db
@@ -32,7 +31,7 @@ def map_client(tmp_path: Path) -> Iterator[TestClient]:
 def test_map_layers_returns_valid_geojson_feature_collection(
     map_client: TestClient,
 ) -> None:
-    """GET /api/v1/map/layers returns RFC 7946 GeoJSON with active requests, warehouses, and zones."""
+    """GET /api/v1/map/layers returns GeoJSON with requests, warehouses, and zones."""
     resp = map_client.get("/api/v1/map/layers")
     assert resp.status_code == 200, resp.text
     payload = resp.json()
@@ -54,17 +53,12 @@ def test_map_layers_returns_valid_geojson_feature_collection(
     req_features = [
         f for f in features if f["properties"]["layer_type"] == "aid_request"
     ]
-    wh_features = [
-        f for f in features if f["properties"]["layer_type"] == "warehouse"
-    ]
-    zone_features = [
-        f for f in features if f["properties"]["layer_type"] == "aid_zone"
-    ]
+    wh_features = [f for f in features if f["properties"]["layer_type"] == "warehouse"]
+    zone_features = [f for f in features if f["properties"]["layer_type"] == "aid_zone"]
     assert len(req_features) == 18
     assert len(wh_features) == 5
     assert len(zone_features) == 5
 
-    # Verify GeoJSON [longitude, latitude] ordering & marker color presence
     sample_req = req_features[0]
     lon, lat = sample_req["geometry"]["coordinates"]
     assert 25.0 <= lon <= 45.0
@@ -75,9 +69,9 @@ def test_map_layers_returns_valid_geojson_feature_collection(
         "yellow",
         "green",
     }
+    assert sample_req["properties"]["marker_hex"].startswith("#")
     assert sample_req["properties"]["lifecycle_state"] != "DELIVERED"
 
-    # Verify warehouse capacity & occupancy fields
     sample_wh = wh_features[0]["properties"]
     assert sample_wh["max_capacity_m3"] > 0
     assert 0.0 <= sample_wh["occupancy_percent"] <= 100.0
@@ -85,7 +79,7 @@ def test_map_layers_returns_valid_geojson_feature_collection(
 
 
 def test_map_layers_filtering_and_privacy_blur(map_client: TestClient) -> None:
-    """Layer selection, category/zone/priority filters, and KVKK coordinate blur work accurately."""
+    """Layer selection, category/zone/priority filters, and KVKK blur work."""
     hatay_zone_id = str(seed_uuid("zone:hatay"))
     resp = map_client.get(
         "/api/v1/map/layers",
@@ -125,7 +119,7 @@ def test_map_layers_rejects_unknown_layer_or_category(map_client: TestClient) ->
 def test_health_and_swagger_openapi_documentation_endpoints(
     map_client: TestClient,
 ) -> None:
-    """Verify /health, /openapi.json, and /docs Swagger UI serve up-to-date Sprint 3 specs."""
+    """Verify /health, /openapi.json, and /docs Swagger UI serve Sprint 3 specs."""
     health = map_client.get("/health")
     assert health.status_code == 200
     assert health.json()["status"] == "ok"
@@ -136,6 +130,7 @@ def test_health_and_swagger_openapi_documentation_endpoints(
     schema = openapi.json()
     assert schema["info"]["version"] == "0.3.0-mvp"
     assert "/api/v1/requests" in schema["paths"]
+    assert "/api/v1/requests/{request_id}/review" in schema["paths"]
     assert "/api/v1/requests/track/{tracking_code}" in schema["paths"]
     assert "/api/v1/map/layers" in schema["paths"]
 

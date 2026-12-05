@@ -1,4 +1,4 @@
-"""Aid Request Intake, Triage Listing, and Public Tracking API routes (US-01, US-02).
+"""Aid Request Intake, Triage Listing, Review & Tracking API routes (US-01, US-02).
 
 Endpoints:
 - ``POST /api/v1/requests``: Submit citizen/field aid request, validate geo bounds,
@@ -7,6 +7,8 @@ Endpoints:
   ``Idempotency-Key`` replay deduplication.
 - ``GET /api/v1/requests``: List requests ordered by ``priority_score DESC`` with
   filtering by category, lifecycle state, review status, and zone.
+- ``PATCH /api/v1/requests/{request_id}/review``: Coordinator triage verification
+  or rejection (``PENDING -> VERIFIED | REJECTED``) enforcing ORM state guards.
 - ``GET /api/v1/requests/track/{tracking_code}``: KVKK-compliant citizen status
   tracking via SHA-256 token lookup (compatible with seeded ``AFLOS-TRK-0001..0020``).
 - ``GET /api/v1/requests/{request_id}``: Retrieve single request detail with triage
@@ -27,10 +29,12 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_db
 from app.api.errors import APIError
+from app.db.integrity import InvalidStateTransitionError
 from app.models.entities import (
     AID_CATEGORIES,
     AID_REQUEST_STATES,
@@ -50,6 +54,7 @@ from app.schemas.requests import (
     AidRequestDetailOut,
     AidRequestLineOut,
     AidRequestListOut,
+    AidRequestReviewInput,
     AidRequestTrackingOut,
     DuplicateClusterHintOut,
     TriageSummaryOut,
@@ -74,6 +79,13 @@ DEFAULT_CATEGORY_ITEMS: dict[str, tuple[str, str]] = {
 }
 
 _TRACKING_ALPHABET = string.ascii_uppercase + string.digits
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    """Ensure SQLite naive timestamps carry explicit UTC tzinfo for RFC 3339 output."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
 
 
 def _strict_turkey_bounds_enabled() -> bool:
@@ -166,7 +178,7 @@ def _serialize_triage(triage_row: Optional[TriageScore]) -> Optional[TriageSumma
         priority_band=band,  # type: ignore[arg-type]
         severity_color=color,
         rationale=triage_row.rationale,
-        computed_at=triage_row.computed_at,
+        computed_at=_ensure_utc(triage_row.computed_at),
     )
 
 
@@ -197,8 +209,42 @@ def _serialize_detail(req: AidRequest) -> AidRequestDetailOut:
             )
             for line in req.lines
         ],
-        submitted_at=req.submitted_at,
+        submitted_at=_ensure_utc(req.submitted_at),
     )
+
+
+def _lookup_idempotency_replay(
+    db: Session,
+    idempotency_key: str,
+    payload_hash: str,
+    now: datetime,
+) -> Optional[AidRequestCreatedReceipt]:
+    existing_idem = db.scalar(
+        select(IdempotencyRecord).where(
+            IdempotencyRecord.actor_scope == "PUBLIC",
+            IdempotencyRecord.http_method == "POST",
+            IdempotencyRecord.path == "/api/v1/requests",
+            IdempotencyRecord.idempotency_key == idempotency_key,
+        )
+    )
+    if existing_idem is None:
+        return None
+
+    exp = _ensure_utc(existing_idem.expires_at)
+    if exp > now:
+        if existing_idem.payload_hash != payload_hash:
+            raise APIError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="IDEMPOTENCY_CONFLICT",
+                message=(
+                    "Idempotency-Key was already used with a different request payload."
+                ),
+            )
+        return AidRequestCreatedReceipt.model_validate(existing_idem.result)
+
+    db.delete(existing_idem)
+    db.flush()
+    return None
 
 
 @router.post(
@@ -232,7 +278,7 @@ def submit_aid_request(
     ),
     db: Session = Depends(get_db),
 ) -> AidRequestCreatedReceipt:
-    """Persist a citizen/field emergency aid request, compute triage, and issue tracking code."""
+    """Persist a citizen/field aid request, compute triage, and issue tracking code."""
     _validate_geo_bounds(payload.latitude, payload.longitude)
 
     now = utcnow()
@@ -242,28 +288,9 @@ def submit_aid_request(
     payload_hash = hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
     if idempotency_key is not None:
-        existing_idem = db.scalar(
-            select(IdempotencyRecord).where(
-                IdempotencyRecord.actor_scope == "PUBLIC",
-                IdempotencyRecord.http_method == "POST",
-                IdempotencyRecord.path == "/api/v1/requests",
-                IdempotencyRecord.idempotency_key == idempotency_key,
-            )
-        )
-        if existing_idem is not None:
-            exp = existing_idem.expires_at
-            if exp.tzinfo is None:
-                exp = exp.replace(tzinfo=timezone.utc)
-            if exp > now:
-                if existing_idem.payload_hash != payload_hash:
-                    raise APIError(
-                        status_code=status.HTTP_409_CONFLICT,
-                        code="IDEMPOTENCY_CONFLICT",
-                        message="Idempotency-Key was already used with a different request payload.",
-                    )
-                return AidRequestCreatedReceipt.model_validate(existing_idem.result)
-            db.delete(existing_idem)
-            db.flush()
+        replayed = _lookup_idempotency_replay(db, idempotency_key, payload_hash, now)
+        if replayed is not None:
+            return replayed
 
     resolved_zone_id = _resolve_zone_id(
         db, payload.zone_id, payload.latitude, payload.longitude
@@ -287,7 +314,7 @@ def submit_aid_request(
     aid_request = AidRequest(
         zone_id=resolved_zone_id,
         category=payload.category,
-        description=payload.description,
+        description=payload.resolved_description(),
         affected_people=payload.affected_people,
         has_infants=payload.has_infants,
         has_elderly=payload.has_elderly,
@@ -374,7 +401,7 @@ def submit_aid_request(
             priority_band=triage_calc.priority_band,  # type: ignore[arg-type]
             severity_color=triage_calc.severity_color,
             rationale=triage_calc.rationale,
-            computed_at=triage_record.computed_at,
+            computed_at=_ensure_utc(triage_record.computed_at),
         ),
         duplicate_cluster=(
             DuplicateClusterHintOut(
@@ -385,7 +412,7 @@ def submit_aid_request(
             if duplicate_match is not None
             else None
         ),
-        submitted_at=aid_request.submitted_at,
+        submitted_at=_ensure_utc(aid_request.submitted_at),
     )
 
     if idempotency_key is not None:
@@ -401,7 +428,18 @@ def submit_aid_request(
             )
         )
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key is not None:
+            replayed = _lookup_idempotency_replay(
+                db, idempotency_key, payload_hash, now
+            )
+            if replayed is not None:
+                return replayed
+        raise
+
     return receipt
 
 
@@ -415,7 +453,8 @@ def list_aid_requests(
     page: int = Query(default=1, ge=1, description="1-based page index."),
     page_size: int = Query(default=20, ge=1, le=100, description="Items per page."),
     category: Optional[str] = Query(
-        default=None, description=f"Filter by category ({', '.join(AID_CATEGORIES)})."
+        default=None,
+        description=f"Filter by category ({', '.join(AID_CATEGORIES)}).",
     ),
     lifecycle_state: Optional[str] = Query(
         default=None,
@@ -425,9 +464,14 @@ def list_aid_requests(
         default=None,
         description=f"Filter by review status ({', '.join(REVIEW_STATUSES)}).",
     ),
-    zone_id: Optional[uuid.UUID] = Query(default=None, description="Filter by AidZone UUID."),
+    zone_id: Optional[uuid.UUID] = Query(
+        default=None, description="Filter by AidZone UUID."
+    ),
     min_priority: Optional[int] = Query(
-        default=None, ge=0, le=100, description="Minimum triage priority score (0-100)."
+        default=None,
+        ge=0,
+        le=100,
+        description="Minimum triage priority score (0-100).",
     ),
     db: Session = Depends(get_db),
 ) -> AidRequestListOut:
@@ -509,6 +553,96 @@ def list_aid_requests(
     )
 
 
+@router.patch(
+    "/{request_id}/review",
+    response_model=AidRequestDetailOut,
+    summary="Verify or reject a pending aid request in coordinator triage (US-02)",
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "AidRequest or target AidZone not found.",
+        },
+        409: {
+            "model": ErrorEnvelope,
+            "description": "Illegal AidRequest lifecycle state transition.",
+        },
+    },
+)
+def review_aid_request(
+    request_id: uuid.UUID,
+    payload: AidRequestReviewInput,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AidRequestDetailOut:
+    """Approve (VERIFIED) or reject (REJECTED) an AidRequest prior to dispatch."""
+    response.headers["Cache-Control"] = "no-store"
+
+    req = db.scalar(
+        select(AidRequest)
+        .options(
+            selectinload(AidRequest.triage_score),
+            selectinload(AidRequest.lines),
+            selectinload(AidRequest.zone),
+        )
+        .where(AidRequest.id == request_id)
+    )
+    if req is None:
+        raise APIError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="ERR_REQUEST_NOT_FOUND",
+            message=f"Aid request '{request_id}' was not found.",
+        )
+
+    if payload.zone_id is not None:
+        zone = db.get(AidZone, payload.zone_id)
+        if zone is None or zone.status != "ACTIVE":
+            raise APIError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                code="ERR_ZONE_NOT_FOUND",
+                message="Specified aid zone does not exist or is inactive.",
+                details={"zone_id": str(payload.zone_id)},
+            )
+        req.zone_id = zone.id
+        req.zone = zone
+
+    previous_state = req.lifecycle_state
+    req.review_status = payload.decision
+    req.lifecycle_state = payload.decision
+
+    db.add(
+        AuditEntry(
+            actor_id=None,
+            entity_type="AidRequest",
+            entity_id=req.id,
+            action=f"AID_REQUEST_{payload.decision}",
+            occurred_at=utcnow(),
+            payload={
+                "previous_state": previous_state,
+                "new_state": payload.decision,
+                "reason": payload.reason,
+                "zone_id": str(req.zone_id) if req.zone_id else None,
+            },
+        )
+    )
+
+    try:
+        db.commit()
+    except InvalidStateTransitionError as exc:
+        db.rollback()
+        raise APIError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="ERR_INVALID_STATE_TRANSITION",
+            message=str(exc),
+            details={
+                "current_state": previous_state,
+                "requested_state": payload.decision,
+            },
+        ) from exc
+
+    db.refresh(req)
+    return _serialize_detail(req)
+
+
 @router.get(
     "/track/{tracking_code}",
     response_model=AidRequestTrackingOut,
@@ -524,7 +658,7 @@ def track_aid_request(
     tracking_code: str,
     db: Session = Depends(get_db),
 ) -> AidRequestTrackingOut:
-    """Look up request status by tracking token without exposing PII or exact coordinates."""
+    """Look up request status by tracking token without exposing PII or exact coords."""
     normalized_code = tracking_code.strip().upper()
     digest = _hash_tracking_code(normalized_code)
 
@@ -569,7 +703,7 @@ def track_aid_request(
             )
             for line in req.lines
         ],
-        submitted_at=req.submitted_at,
+        submitted_at=_ensure_utc(req.submitted_at),
     )
 
 

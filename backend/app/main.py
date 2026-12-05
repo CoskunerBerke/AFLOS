@@ -1,11 +1,11 @@
-"""AFLOS FastAPI Backend Application Entrypoint & OpenAPI Documentation (Sprint 3 MVP).
+"""AFLOS FastAPI Backend Application Entrypoint & OpenAPI Docs (Sprint 3 MVP).
 
 Exposes:
-- ``/docs`` (Swagger UI) and ``/redoc`` (ReDoc) interactive OpenAPI 3.1.0 documentation
+- ``/docs`` (Swagger UI) and ``/redoc`` (ReDoc) interactive OpenAPI 3.1.0 docs
 - ``/openapi.json`` live OpenAPI schema
 - ``/health`` operational readiness probe
-- ``/api/v1/requests`` (US-01, US-02: Aid request submission, deterministic triage, tracking)
-- ``/api/v1/map/layers`` (US-03: GeoJSON FeatureCollection for Leaflet operational map)
+- ``/api/v1/requests`` (US-01, US-02: Aid request intake, triage & tracking)
+- ``/api/v1/map/layers`` (US-03: GeoJSON FeatureCollection for Leaflet map)
 """
 
 from __future__ import annotations
@@ -33,22 +33,22 @@ APP_VERSION = "0.3.0-mvp"
 OPENAPI_TAGS = [
     {
         "name": "System Health",
-        "description": "Liveness and readiness probes for Docker Compose and CI/CD pipelines.",
+        "description": "Liveness and readiness probes for Docker and CI/CD.",
     },
     {
         "name": "Aid Requests & Triage",
         "description": (
-            "Citizen/field emergency aid request intake (`US-01`), unique tracking token "
-            "issuance (`AFLOS-TRK-*`), deterministic `0-100` priority scoring & `50m/6h` "
-            "spatial duplicate detection (`US-02`)."
+            "Citizen/field aid request intake (`US-01`), tracking token "
+            "issuance (`AFLOS-TRK-*`), deterministic `0-100` priority scoring "
+            "& `50m/6h` spatial duplicate detection (`US-02`)."
         ),
     },
     {
         "name": "GIS Map Layers",
         "description": (
-            "RFC 7946 GeoJSON `FeatureCollection` endpoint (`US-03`) delivering color-coded "
-            "aid request pins, warehouse capacity/occupancy hubs, and active disaster zones "
-            "for Leaflet.js / OpenStreetMap clients."
+            "RFC 7946 GeoJSON `FeatureCollection` endpoint (`US-03`) serving "
+            "color-coded request pins, warehouse capacity hubs, and active "
+            "disaster zones for Leaflet.js / OpenStreetMap clients."
         ),
     },
 ]
@@ -100,18 +100,19 @@ def create_app(
 
     application = FastAPI(
         title="AFLOS — Disaster Logistics & Aid Coordination API",
-        summary="Sprint 3 Core MVP Backend (Aid Intake, Deterministic Triage & GIS Map Layers)",
+        summary="Sprint 3 MVP Backend (Aid Intake, Triage & GIS Map Layers)",
         description=(
-            "RESTful API powering **AFLOS (Afet Lojistik ve Yardım Koordinasyon Sistemi)**.\n\n"
+            "RESTful API powering **AFLOS (Afet Lojistik ve Koordinasyon)**.\n\n"
             "### Core Capabilities\n"
-            "- **US-01 (`POST /api/v1/requests`):** Anonymous/field aid request intake with "
-            "Türkiye geospatial boundary checks, `Idempotency-Key` replay safety, and "
+            "- **US-01 (`POST /api/v1/requests`):** Anonymous/field aid intake "
+            "with Türkiye boundary checks, `Idempotency-Key` safety, and "
             "KVKK-compliant `AFLOS-TRK-*` tracking tokens.\n"
-            "- **US-02 (`TriageService` & `GET /api/v1/requests`):** Deterministic `0-100` "
-            "priority scoring, `1.0-10.0` urgency index, and `50m / 6h` spatial duplicate "
-            "clustering.\n"
-            "- **US-03 (`GET /api/v1/map/layers`):** Leaflet-optimized GeoJSON `FeatureCollection` "
-            "exposing active requests, warehouse occupancy, and disaster coordination zones."
+            "- **US-02 (`TriageService` & `GET /api/v1/requests`):** "
+            "Deterministic `0-100` priority scoring, `1.0-10.0` urgency, "
+            "coordinator verification, and `50m / 6h` duplicate clustering.\n"
+            "- **US-03 (`GET /api/v1/map/layers`):** GeoJSON "
+            "`FeatureCollection` exposing active requests, warehouse "
+            "occupancy, and disaster coordination zones."
         ),
         version=APP_VERSION,
         openapi_tags=OPENAPI_TAGS,
