@@ -8,8 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db.seeds import seed_database, seed_uuid
-from app.db.session import create_db_engine, create_session_factory, init_db
+from app.db.seeds import seed_uuid
 from app.main import create_app
 
 
@@ -17,17 +16,12 @@ from app.main import create_app
 def map_client(tmp_path: Path) -> Iterator[TestClient]:
     """FastAPI TestClient backed by a seeded SQLite file database."""
     db_path = tmp_path / "aflos_map_api.db"
-    engine = create_db_engine(f"sqlite:///{db_path}")
-    init_db(engine)
-    factory = create_session_factory(engine)
-    with factory() as session:
-        seed_database(session)
-    app = create_app(session_factory=factory)
+    app = create_app(f"sqlite:///{db_path}", seed_on_startup=True)
     with TestClient(app) as client:
         yield client
-    engine.dispose()
 
 
+@pytest.mark.api
 def test_map_layers_returns_valid_geojson_feature_collection(
     map_client: TestClient,
 ) -> None:
@@ -40,7 +34,6 @@ def test_map_layers_returns_valid_geojson_feature_collection(
     assert payload["privacy_blurred"] is False
 
     summary = payload["summary"]
-    # Out of 20 seeded requests, 2 are DELIVERED (#7 and #17) -> 18 active requests
     assert summary["active_requests_count"] == 18
     assert summary["warehouses_count"] == 5
     assert summary["active_zones_count"] == 5
@@ -78,6 +71,7 @@ def test_map_layers_returns_valid_geojson_feature_collection(
     assert isinstance(sample_wh["categories_available"], list)
 
 
+@pytest.mark.api
 def test_map_layers_filtering_and_privacy_blur(map_client: TestClient) -> None:
     """Layer selection, category/zone/priority filters, and KVKK blur work."""
     hatay_zone_id = str(seed_uuid("zone:hatay"))
@@ -105,25 +99,30 @@ def test_map_layers_filtering_and_privacy_blur(map_client: TestClient) -> None:
             assert feat["properties"]["zone_id"] == hatay_zone_id
 
 
+@pytest.mark.api
 def test_map_layers_rejects_unknown_layer_or_category(map_client: TestClient) -> None:
-    """Invalid layer names or categories return 400 ErrorEnvelope."""
+    """Invalid layer names or categories return 400 unified error payload."""
     bad_layer = map_client.get("/api/v1/map/layers?layers=satellites")
     assert bad_layer.status_code == 400
-    assert bad_layer.json()["error"]["code"] == "ERR_INVALID_MAP_LAYER"
+    assert bad_layer.json()["code"] == "ERR_INVALID_MAP_LAYER"
 
     bad_cat = map_client.get("/api/v1/map/layers?category=UNKNOWN")
     assert bad_cat.status_code == 400
-    assert bad_cat.json()["error"]["code"] == "ERR_INVALID_CATEGORY"
+    assert bad_cat.json()["code"] == "ERR_INVALID_CATEGORY"
 
 
+@pytest.mark.api
 def test_health_and_swagger_openapi_documentation_endpoints(
     map_client: TestClient,
 ) -> None:
-    """Verify /health, /openapi.json, and /docs Swagger UI serve Sprint 3 specs."""
+    """Verify /api/v1/health, /health, /openapi.json, and /docs Swagger UI."""
+    v1_health = map_client.get("/api/v1/health")
+    assert v1_health.status_code == 200
+    assert v1_health.json() == {"status": "ok", "version": "0.3.0-mvp"}
+
     health = map_client.get("/health")
     assert health.status_code == 200
-    assert health.json()["status"] == "ok"
-    assert health.json()["version"] == "0.3.0-mvp"
+    assert health.json() == {"status": "ok", "version": "0.3.0-mvp"}
 
     openapi = map_client.get("/openapi.json")
     assert openapi.status_code == 200

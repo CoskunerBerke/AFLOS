@@ -1,6 +1,8 @@
-"""Pydantic DTO package for AFLOS FastAPI layer."""
+"""Pydantic v2 request and response schemas for AFLOS API v1."""
 
-from app.schemas.common import ErrorBody, ErrorEnvelope, GeoCoordinates
+from __future__ import annotations
+
+from app.schemas.common import ErrorEnvelope, GeoCoordinates
 from app.schemas.map import (
     GeoJSONFeature,
     GeoJSONPointGeometry,
@@ -30,7 +32,6 @@ __all__ = [
     "AidRequestReviewInput",
     "AidRequestTrackingOut",
     "DuplicateClusterHintOut",
-    "ErrorBody",
     "ErrorEnvelope",
     "GeoCoordinates",
     "GeoJSONFeature",
@@ -39,3 +40,53 @@ __all__ = [
     "MapLayersSummary",
     "TriageSummaryOut",
 ]
+
+# Seamlessly re-export sibling schemas (auth, dispatch, warehouse) when merged.
+try:
+    from app.schemas.auth import (  # noqa: F401
+        CurrentUserResponse,
+        TokenRequest,
+        TokenResponse,
+    )
+    from app.schemas.dispatch import (  # noqa: F401
+        DispatchCreateRequest,
+        DispatchItemInput,
+        DispatchListResponse,
+        DispatchResponse,
+        MissionStatusUpdateRequest,
+        ProofMethodEnum,
+        ShipmentItemResponse,
+        ShipmentStatusEnum,
+    )
+    from app.schemas.warehouse import (  # noqa: F401
+        CapacityMutationRequest,
+        CapacityMutationResponse,
+        CapacityTransferRequest,
+        CapacityTransferResponse,
+        WarehouseCapacityResponse,
+        WarehouseListResponse,
+    )
+
+    __all__.extend(
+        [
+            "CurrentUserResponse",
+            "TokenRequest",
+            "TokenResponse",
+            "DispatchCreateRequest",
+            "DispatchItemInput",
+            "DispatchListResponse",
+            "DispatchResponse",
+            "MissionStatusUpdateRequest",
+            "ProofMethodEnum",
+            "ShipmentItemResponse",
+            "ShipmentStatusEnum",
+            "CapacityMutationRequest",
+            "CapacityMutationResponse",
+            "CapacityTransferRequest",
+            "CapacityTransferResponse",
+            "WarehouseCapacityResponse",
+            "WarehouseListResponse",
+        ]
+    )
+except ModuleNotFoundError:
+    pass

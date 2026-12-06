@@ -32,7 +32,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import get_db
+from app.api.deps import get_db, get_optional_coordinator
 from app.api.errors import APIError
 from app.db.integrity import InvalidStateTransitionError
 from app.models.entities import (
@@ -45,6 +45,7 @@ from app.models.entities import (
     AuditEntry,
     IdempotencyRecord,
     TriageScore,
+    UserAccount,
     utcnow,
 )
 from app.schemas.common import ErrorEnvelope
@@ -61,7 +62,7 @@ from app.schemas.requests import (
 )
 from app.services.triage import TriageService, haversine_meters, priority_to_band
 
-router = APIRouter(prefix="/requests", tags=["Aid Requests & Triage"])
+router = APIRouter(prefix="/requests", tags=["Aid Requests & Triage (US-01, US-02)"])
 
 # Türkiye operational bounding box (US-01 Gherkin AC: ERR_GEO_OUT_OF_BOUNDS)
 TR_LAT_MIN, TR_LAT_MAX = 35.80, 42.20
@@ -573,6 +574,7 @@ def review_aid_request(
     payload: AidRequestReviewInput,
     response: Response,
     db: Session = Depends(get_db),
+    actor: Optional[UserAccount] = Depends(get_optional_coordinator),
 ) -> AidRequestDetailOut:
     """Approve (VERIFIED) or reject (REJECTED) an AidRequest prior to dispatch."""
     response.headers["Cache-Control"] = "no-store"
@@ -611,7 +613,7 @@ def review_aid_request(
 
     db.add(
         AuditEntry(
-            actor_id=None,
+            actor_id=actor.id if actor is not None else None,
             entity_type="AidRequest",
             entity_id=req.id,
             action=f"AID_REQUEST_{payload.decision}",

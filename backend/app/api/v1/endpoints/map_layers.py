@@ -8,6 +8,7 @@ combining active ``AidRequest`` markers (color-coded by deterministic triage pri
 from __future__ import annotations
 
 import uuid
+from datetime import timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -34,7 +35,7 @@ from app.schemas.map import (
 )
 from app.services.triage import TriageService, priority_to_band
 
-router = APIRouter(prefix="/map", tags=["GIS Map Layers"])
+router = APIRouter(prefix="/map", tags=["GIS Map Layers (US-03)"])
 
 _LAYER_ALIASES: dict[str, str] = {
     "requests": "requests",
@@ -138,9 +139,6 @@ def get_map_layers(
 
     features: list[GeoJSONFeature] = []
 
-    # ------------------------------------------------------------------
-    # 1. Aid Requests Layer
-    # ------------------------------------------------------------------
     req_stmt = (
         select(AidRequest)
         .outerjoin(TriageScore, TriageScore.request_id == AidRequest.id)
@@ -195,8 +193,6 @@ def get_map_layers(
             }
             sub_ts = req.submitted_at
             if sub_ts.tzinfo is None:
-                from datetime import timezone
-
                 sub_ts = sub_ts.replace(tzinfo=timezone.utc)
             lon = _blur_coord(req.longitude, privacy_blur)
             lat = _blur_coord(req.latitude, privacy_blur)
@@ -226,9 +222,6 @@ def get_map_layers(
                 )
             )
 
-    # ------------------------------------------------------------------
-    # 2. Warehouses Layer
-    # ------------------------------------------------------------------
     wh_stmt = select(Warehouse).options(selectinload(Warehouse.stock_items))
     if zone_id is not None:
         wh_stmt = wh_stmt.where(Warehouse.zone_id == zone_id)
@@ -292,9 +285,6 @@ def get_map_layers(
                 )
             )
 
-    # ------------------------------------------------------------------
-    # 3. Active Aid Zones Layer
-    # ------------------------------------------------------------------
     zone_stmt = (
         select(AidZone)
         .options(selectinload(AidZone.aid_needs))

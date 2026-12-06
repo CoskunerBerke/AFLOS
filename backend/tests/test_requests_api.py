@@ -2,44 +2,38 @@
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
 
-from app.db.seeds import seed_database, seed_uuid
-from app.db.session import create_db_engine, create_session_factory, init_db
+from app.db.seeds import seed_uuid
 from app.main import create_app
 from app.models.entities import AuditEntry
 
 
 @pytest.fixture()
-def api_session_factory(tmp_path: Path) -> Iterator[sessionmaker[Session]]:
-    """Thread-safe file-backed SQLite session factory seeded with MVP demo data."""
+def api_app(tmp_path: Path) -> FastAPI:
+    """Thread-safe file-backed SQLite app seeded with MVP demo data."""
     db_path = tmp_path / "aflos_requests_api.db"
-    engine = create_db_engine(f"sqlite:///{db_path}")
-    init_db(engine)
-    factory = create_session_factory(engine)
-    with factory() as session:
-        seed_database(session)
-    yield factory
-    engine.dispose()
+    return create_app(f"sqlite:///{db_path}", seed_on_startup=True)
 
 
 @pytest.fixture()
-def client(api_session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
+def client(api_app: FastAPI) -> Iterator[TestClient]:
     """FastAPI TestClient bound to the seeded test database."""
-    app = create_app(session_factory=api_session_factory)
-    with TestClient(app) as test_client:
+    with TestClient(api_app) as test_client:
         yield test_client
 
 
+@pytest.mark.api
 def test_submit_aid_request_creates_record_triage_audit_and_tracking(
     client: TestClient,
-    api_session_factory: sessionmaker[Session],
+    api_app: FastAPI,
 ) -> None:
     """Valid request returns 201, issues token, scores triage, and logs audit."""
     payload = {
@@ -78,7 +72,7 @@ def test_submit_aid_request_creates_record_triage_audit_and_tracking(
     assert body["triage"]["priority_band"] == "CRITICAL"
     assert body["triage"]["severity_color"] == "red"
 
-    with api_session_factory() as session:
+    with api_app.state.session_factory() as session:
         audit = session.scalar(
             select(AuditEntry).where(AuditEntry.action == "AID_REQUEST_SUBMITTED")
         )
@@ -101,6 +95,7 @@ def test_submit_aid_request_creates_record_triage_audit_and_tracking(
     assert "Odabaşı Mah." in detail_data["description"]
 
 
+@pytest.mark.api
 def test_submit_accepts_nested_location_and_review_transitions(
     client: TestClient,
 ) -> None:
@@ -133,9 +128,10 @@ def test_submit_accepts_nested_location_and_review_transitions(
         json={"decision": "REJECTED", "reason": "Geçersiz geçiş testi"},
     )
     assert illegal.status_code == 409
-    assert illegal.json()["error"]["code"] == "ERR_INVALID_STATE_TRANSITION"
+    assert illegal.json()["code"] == "ERR_INVALID_STATE_TRANSITION"
 
 
+@pytest.mark.api
 def test_submit_aid_request_rejects_out_of_turkey_coordinates(
     client: TestClient,
 ) -> None:
@@ -150,10 +146,10 @@ def test_submit_aid_request_rejects_out_of_turkey_coordinates(
         },
     )
     assert resp.status_code == 400
-    err = resp.json()["error"]
-    assert err["code"] == "ERR_GEO_OUT_OF_BOUNDS"
+    assert resp.json()["code"] == "ERR_GEO_OUT_OF_BOUNDS"
 
 
+@pytest.mark.api
 def test_submit_aid_request_idempotency_replay_and_conflict(
     client: TestClient,
 ) -> None:
@@ -179,9 +175,10 @@ def test_submit_aid_request_idempotency_replay_and_conflict(
         headers=headers,
     )
     assert conflict.status_code == 409
-    assert conflict.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+    assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
 
 
+@pytest.mark.api
 def test_spatial_duplicate_cluster_hint_returned_within_50m(
     client: TestClient,
 ) -> None:
@@ -214,6 +211,7 @@ def test_spatial_duplicate_cluster_hint_returned_within_50m(
     assert dup["distance_meters"] < 50.0
 
 
+@pytest.mark.api
 def test_list_requests_sorted_by_priority_and_filtered(client: TestClient) -> None:
     """GET /api/v1/requests returns triage-ordered results and supports filters."""
     resp = client.get("/api/v1/requests?page=1&page_size=10")
@@ -230,6 +228,7 @@ def test_list_requests_sorted_by_priority_and_filtered(client: TestClient) -> No
         assert item["triage"]["priority_score"] >= 70
 
 
+@pytest.mark.api
 def test_seeded_tracking_code_lookup_and_404_errors(client: TestClient) -> None:
     """Seeded AFLOS-TRK-0001 resolves cleanly; unknown tokens/IDs return 404."""
     seeded_trk = client.get("/api/v1/requests/track/AFLOS-TRK-0001")
@@ -238,13 +237,14 @@ def test_seeded_tracking_code_lookup_and_404_errors(client: TestClient) -> None:
 
     missing_trk = client.get("/api/v1/requests/track/AFLOS-TRK-DOESNOTEXIST")
     assert missing_trk.status_code == 404
-    assert missing_trk.json()["error"]["code"] == "ERR_TRACKING_CODE_NOT_FOUND"
+    assert missing_trk.json()["code"] == "ERR_TRACKING_CODE_NOT_FOUND"
 
     missing_id = client.get("/api/v1/requests/00000000-0000-0000-0000-000000000000")
     assert missing_id.status_code == 404
-    assert missing_id.json()["error"]["code"] == "ERR_REQUEST_NOT_FOUND"
+    assert missing_id.json()["code"] == "ERR_REQUEST_NOT_FOUND"
 
 
+@pytest.mark.api
 def test_submit_aid_request_validation_errors_return_structured_422(
     client: TestClient,
 ) -> None:
@@ -260,6 +260,105 @@ def test_submit_aid_request_validation_errors_return_structured_422(
         },
     )
     assert bad.status_code == 422
-    err = bad.json()["error"]
+    err = bad.json()
     assert err["code"] == "ERR_VALIDATION_FAILED"
     assert len(err["details"]["issues"]) >= 1
+
+
+def _has_rbac_and_dispatch() -> bool:
+    try:
+        importlib.import_module("app.core.security")
+        importlib.import_module("app.api.v1.endpoints.dispatch")
+        return True
+    except ModuleNotFoundError:
+        return False
+
+
+if _has_rbac_and_dispatch():
+
+    @pytest.mark.api
+    @pytest.mark.rbac
+    def test_end_to_end_intake_rbac_review_dispatch_and_map_sync(
+        client: TestClient,
+        api_app: FastAPI,
+    ) -> None:
+        """Full pipeline: POST request -> RBAC review -> POST dispatch -> map/track."""
+        created = client.post(
+            "/api/v1/requests",
+            json={
+                "category": "SHELTER",
+                "latitude": 36.2040,
+                "longitude": 36.1630,
+                "affected_people": 6,
+                "has_infants": True,
+                "description": "Çadır talebi",
+            },
+        )
+        assert created.status_code == 201
+        req_id = created.json()["id"]
+        trk_code = created.json()["tracking_code"]
+
+        # Carrier role is rejected on coordinator review with 403 FORBIDDEN
+        forbidden = client.patch(
+            f"/api/v1/requests/{req_id}/review",
+            json={"decision": "VERIFIED"},
+            headers={"X-API-Key": "aflos-key-carrier2"},
+        )
+        assert forbidden.status_code == 403
+        assert forbidden.json()["code"] == "FORBIDDEN"
+
+        # Invalid API key is rejected with 401 UNAUTHENTICATED
+        unauth = client.patch(
+            f"/api/v1/requests/{req_id}/review",
+            json={"decision": "VERIFIED"},
+            headers={"X-API-Key": "invalid-key"},
+        )
+        assert unauth.status_code == 401
+        assert unauth.json()["code"] == "UNAUTHENTICATED"
+
+        # Coordinator verifies request and records actor_id in AuditEntry
+        verified = client.patch(
+            f"/api/v1/requests/{req_id}/review",
+            json={"decision": "VERIFIED", "reason": "Field confirmed"},
+            headers={"X-API-Key": "aflos-key-coordinator"},
+        )
+        assert verified.status_code == 200
+        assert verified.json()["lifecycle_state"] == "VERIFIED"
+
+        with api_app.state.session_factory() as session:
+            audit = session.scalar(
+                select(AuditEntry).where(
+                    AuditEntry.action == "AID_REQUEST_VERIFIED",
+                )
+            )
+            assert audit is not None
+            assert audit.actor_id == seed_uuid("user:coord-1")
+
+        # Coordinator dispatches vehicle to the newly verified AidRequest
+        dispatched = client.post(
+            "/api/v1/dispatch",
+            json={
+                "vehicle_id": str(seed_uuid("veh:4")),
+                "target_zone_id": str(seed_uuid("zone:hatay")),
+                "time_slot_id": str(seed_uuid("slot:hatay-am")),
+                "source_warehouse_id": str(seed_uuid("wh:hatay")),
+                "aid_request_id": req_id,
+            },
+            headers={"X-API-Key": "aflos-key-coordinator"},
+        )
+        assert dispatched.status_code == 201
+
+        # Citizen tracking reflects DISPATCHED state immediately
+        tracked = client.get(f"/api/v1/requests/track/{trk_code}")
+        assert tracked.status_code == 200
+        assert tracked.json()["lifecycle_state"] == "DISPATCHED"
+
+        # Combined OpenAPI schema generates cleanly with all routes + security schemes
+        openapi = client.get("/openapi.json")
+        assert openapi.status_code == 200
+        paths = openapi.json()["paths"]
+        assert "/api/v1/requests" in paths
+        assert "/api/v1/map/layers" in paths
+        assert "/api/v1/dispatch" in paths
+        assert "/api/v1/warehouses" in paths
+        assert "/api/v1/auth/token" in paths
