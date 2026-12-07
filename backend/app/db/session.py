@@ -17,9 +17,18 @@ from app.models.base import Base
 DEFAULT_DATABASE_URL = "sqlite:///./aflos_dev.db"
 
 
+def normalize_database_url(url: str) -> str:
+    """Normalize PostgreSQL URLs to use the psycopg2 driver."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
+
 def get_database_url() -> str:
     """Resolve database connection string from environment or fallback."""
-    return os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+    return normalize_database_url(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL))
 
 
 def create_db_engine(
@@ -29,10 +38,12 @@ def create_db_engine(
     **kwargs: Any,
 ) -> Engine:
     """Create a SQLAlchemy Engine with AFLOS integrity hooks registered."""
-    url = database_url or get_database_url()
+    url = normalize_database_url(database_url) if database_url else get_database_url()
     connect_args: dict[str, Any] = dict(kwargs.pop("connect_args", {}))
     if url.startswith("sqlite"):
         connect_args.setdefault("check_same_thread", False)
+    else:
+        kwargs.setdefault("pool_pre_ping", True)
     engine = create_engine(
         url,
         echo=echo,

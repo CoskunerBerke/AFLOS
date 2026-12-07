@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aflos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aflos}
+      POSTGRES_DB: ${POSTGRES_DB:-aflos}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aflos} -d ${POSTGRES_DB:-aflos}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-aflos}:${POSTGRES_PASSWORD:-aflos}@db:5432/${POSTGRES_DB:-aflos}
+      AFLOS_SEED_ON_STARTUP: ${AFLOS_SEED_ON_STARTUP:-true}
+      AFLOS_CORS_ORIGINS: ${AFLOS_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173}
+      AFLOS_STRICT_TR_BOUNDS: ${AFLOS_STRICT_TR_BOUNDS:-true}
+      AFLOS_SECRET_KEY: ${AFLOS_SECRET_KEY:-aflos-sprint3-dev-secret-key}
+      AFLOS_DEMO_PASSWORD: ${AFLOS_DEMO_PASSWORD:-aflos-demo-2026}
+      AFLOS_TOKEN_TTL_SECONDS: ${AFLOS_TOKEN_TTL_SECONDS:-86400}
+
+volumes:
+  postgres_data:
