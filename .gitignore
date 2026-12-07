@@ -29,6 +29,12 @@ wheels/
 .venv
 venv/
 ENV/
+.pytest_cache/
+.coverage
+coverage.xml
+*.db
+*.db-shm
+*.db-wal
 
 # IDEs
 .idea/

@@ -1,1 +1,1 @@
-"""FastAPI API package."""
+"""FastAPI HTTP routing, dependencies, and error handling package for AFLOS."""
