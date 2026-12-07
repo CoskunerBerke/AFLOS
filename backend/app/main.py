@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -10,8 +11,9 @@ from typing import Optional
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.errors import error_response, register_api_error_handler
@@ -33,6 +35,26 @@ from app.db.session import create_db_engine, create_session_factory, init_db
 APP_VERSION = "0.3.0-mvp"
 
 
+def _init_and_seed(
+    engine: Engine,
+    factory: sessionmaker[Session],
+    should_seed: bool,
+    retries: int = 10,
+    delay: float = 1.0,
+) -> None:
+    for attempt in range(1, retries + 1):
+        try:
+            init_db(engine)
+            if should_seed:
+                with factory() as session:
+                    seed_database(session)
+            return
+        except OperationalError:
+            if attempt == retries:
+                raise
+            time.sleep(delay)
+
+
 def create_app(
     database_url: str | None = None,
     *,
@@ -41,9 +63,9 @@ def create_app(
 ) -> FastAPI:
     """Create and configure the unified AFLOS FastAPI application instance."""
     owned_engine: Optional[Engine] = None
+    should_seed = False
     if session_factory is None:
         owned_engine = create_db_engine(database_url)
-        init_db(owned_engine)
         resolved_factory = create_session_factory(owned_engine)
 
         should_seed = (
@@ -52,14 +74,13 @@ def create_app(
             else os.getenv("AFLOS_SEED_ON_STARTUP", "true").strip().lower()
             in ("1", "true", "yes", "on")
         )
-        if should_seed:
-            with resolved_factory() as session:
-                seed_database(session)
     else:
         resolved_factory = session_factory
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        if owned_engine is not None:
+            _init_and_seed(owned_engine, resolved_factory, should_seed)
         try:
             yield
         finally:
@@ -97,11 +118,11 @@ def create_app(
     )
     allowed_origins = [
         origin.strip() for origin in cors_origins_raw.split(",") if origin.strip()
-    ]
+    ] or ["*"]
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=allowed_origins or ["*"],
-        allow_credentials=True,
+        allow_origins=allowed_origins,
+        allow_credentials="*" not in allowed_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -202,8 +223,13 @@ def create_app(
             details={"issues": issues},
         )
 
+    @application.get("/", include_in_schema=False)
+    def root_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/docs")
+
     @application.get("/api/v1/health", tags=["Health"])
     @application.get("/health", tags=["Health"])
+    @application.get("/healthz", tags=["Health"])
     def health_check() -> dict[str, str]:
         """Lightweight liveness probe compatible across all test & Docker suites."""
         return {"status": "ok", "version": APP_VERSION}
