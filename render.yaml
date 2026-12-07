@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: aflos-disaster
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: AFLOS_SEED_ON_STARTUP
+        value: "true"
+      - key: AFLOS_CORS_ORIGINS
+        value: "*"
+      - key: AFLOS_STRICT_TR_BOUNDS
+        value: "true"
+      - key: AFLOS_SECRET_KEY
+        generateValue: true
+      # Optional: set DATABASE_URL in Render dashboard to use PostgreSQL instead of default SQLite
