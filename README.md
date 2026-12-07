@@ -114,5 +114,39 @@ python tools/validate_openapi.py
 
 ---
 
-## 7. License
+## 7. Running the Backend (Sprint 3 Quick Start)
+
+### Using Docker Compose (FastAPI + PostgreSQL)
+
+```bash
+docker compose up --build
+```
+
+Once started:
+- Swagger UI: `http://localhost:8000/docs`
+- Health check: `http://localhost:8000/healthz`
+
+Environment variable defaults are documented in [`.env.example`](.env.example).
+
+### Running Locally without Docker (SQLite)
+
+```bash
+pip install -r backend/requirements.txt
+python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
+```
+
+### Running Tests and Coverage
+
+```bash
+cd backend
+pytest --cov=app --cov-fail-under=50
+```
+
+### Render Deployment
+
+The repository includes [`render.yaml`](render.yaml) for deploying the backend as a Render Web Service (using `/healthz` as the health check path and auto-seeding SQLite by default, or PostgreSQL when `DATABASE_URL` is configured).
+
+---
+
+## 8. License
 Licensed under the **Apache License, Version 2.0** (see rationale in [`docs/requirements/01-project-proposal.md`](docs/requirements/01-project-proposal.md)).
