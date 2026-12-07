@@ -1,0 +1,14 @@
+"""API v1 router aggregating all Sprint 3 MVP backend endpoints."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from app.api.v1.endpoints import auth, dispatch, map_layers, requests, warehouses
+
+api_v1_router = APIRouter(prefix="/api/v1")
+api_v1_router.include_router(auth.router)
+api_v1_router.include_router(dispatch.router)
+api_v1_router.include_router(warehouses.router)
+api_v1_router.include_router(requests.router)
+api_v1_router.include_router(map_layers.router)

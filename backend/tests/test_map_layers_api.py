@@ -1,0 +1,138 @@
+"""Integration tests for GIS Map Layers API & OpenAPI Docs (US-03 & API Docs)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db.seeds import seed_uuid
+from app.main import create_app
+
+
+@pytest.fixture()
+def map_client(tmp_path: Path) -> Iterator[TestClient]:
+    """FastAPI TestClient backed by a seeded SQLite file database."""
+    db_path = tmp_path / "aflos_map_api.db"
+    app = create_app(f"sqlite:///{db_path}", seed_on_startup=True)
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.mark.api
+def test_map_layers_returns_valid_geojson_feature_collection(
+    map_client: TestClient,
+) -> None:
+    """GET /api/v1/map/layers returns GeoJSON with requests, warehouses, and zones."""
+    resp = map_client.get("/api/v1/map/layers")
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+
+    assert payload["type"] == "FeatureCollection"
+    assert payload["privacy_blurred"] is False
+
+    summary = payload["summary"]
+    assert summary["active_requests_count"] == 18
+    assert summary["warehouses_count"] == 5
+    assert summary["active_zones_count"] == 5
+    assert summary["total_warehouse_capacity_m3"] == 2900.0
+    assert summary["total_warehouse_used_m3"] == 975.0
+
+    features = payload["features"]
+    assert len(features) == 18 + 5 + 5
+
+    req_features = [
+        f for f in features if f["properties"]["layer_type"] == "aid_request"
+    ]
+    wh_features = [f for f in features if f["properties"]["layer_type"] == "warehouse"]
+    zone_features = [f for f in features if f["properties"]["layer_type"] == "aid_zone"]
+    assert len(req_features) == 18
+    assert len(wh_features) == 5
+    assert len(zone_features) == 5
+
+    sample_req = req_features[0]
+    lon, lat = sample_req["geometry"]["coordinates"]
+    assert 25.0 <= lon <= 45.0
+    assert 35.0 <= lat <= 43.0
+    assert sample_req["properties"]["marker_color"] in {
+        "red",
+        "orange",
+        "yellow",
+        "green",
+    }
+    assert sample_req["properties"]["marker_hex"].startswith("#")
+    assert sample_req["properties"]["lifecycle_state"] != "DELIVERED"
+
+    sample_wh = wh_features[0]["properties"]
+    assert sample_wh["max_capacity_m3"] > 0
+    assert 0.0 <= sample_wh["occupancy_percent"] <= 100.0
+    assert isinstance(sample_wh["categories_available"], list)
+
+
+@pytest.mark.api
+def test_map_layers_filtering_and_privacy_blur(map_client: TestClient) -> None:
+    """Layer selection, category/zone/priority filters, and KVKK blur work."""
+    hatay_zone_id = str(seed_uuid("zone:hatay"))
+    resp = map_client.get(
+        "/api/v1/map/layers",
+        params={
+            "layers": "requests,warehouses",
+            "zone_id": hatay_zone_id,
+            "category": "MEDICAL",
+            "min_priority": 70,
+            "privacy_blur": "true",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["privacy_blurred"] is True
+
+    layer_types = {f["properties"]["layer_type"] for f in data["features"]}
+    assert "aid_zone" not in layer_types
+
+    for feat in data["features"]:
+        if feat["properties"]["layer_type"] == "aid_request":
+            assert feat["properties"]["category"] == "MEDICAL"
+            assert feat["properties"]["priority_score"] >= 70
+            assert feat["properties"]["zone_id"] == hatay_zone_id
+
+
+@pytest.mark.api
+def test_map_layers_rejects_unknown_layer_or_category(map_client: TestClient) -> None:
+    """Invalid layer names or categories return 400 unified error payload."""
+    bad_layer = map_client.get("/api/v1/map/layers?layers=satellites")
+    assert bad_layer.status_code == 400
+    assert bad_layer.json()["code"] == "ERR_INVALID_MAP_LAYER"
+
+    bad_cat = map_client.get("/api/v1/map/layers?category=UNKNOWN")
+    assert bad_cat.status_code == 400
+    assert bad_cat.json()["code"] == "ERR_INVALID_CATEGORY"
+
+
+@pytest.mark.api
+def test_health_and_swagger_openapi_documentation_endpoints(
+    map_client: TestClient,
+) -> None:
+    """Verify /api/v1/health, /health, /openapi.json, and /docs Swagger UI."""
+    v1_health = map_client.get("/api/v1/health")
+    assert v1_health.status_code == 200
+    assert v1_health.json() == {"status": "ok", "version": "0.3.0-mvp"}
+
+    health = map_client.get("/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok", "version": "0.3.0-mvp"}
+
+    openapi = map_client.get("/openapi.json")
+    assert openapi.status_code == 200
+    schema = openapi.json()
+    assert schema["info"]["version"] == "0.3.0-mvp"
+    assert "/api/v1/requests" in schema["paths"]
+    assert "/api/v1/requests/{request_id}/review" in schema["paths"]
+    assert "/api/v1/requests/track/{tracking_code}" in schema["paths"]
+    assert "/api/v1/map/layers" in schema["paths"]
+
+    docs_html = map_client.get("/docs")
+    assert docs_html.status_code == 200
+    assert "swagger-ui" in docs_html.text.lower()
