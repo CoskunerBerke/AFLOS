@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
+from app.services.dispatch_service import DispatchService
 from app.services.triage import DuplicateMatch, TriageResult, TriageService
+from app.services.warehouse_capacity_service import WarehouseCapacityService
 
-__all__ = ["DuplicateMatch", "TriageResult", "TriageService"]
-
-try:
-    from app.services.dispatch_service import DispatchService  # noqa: F401
-    from app.services.warehouse_capacity_service import (  # noqa: F401
-        WarehouseCapacityService,
-    )
-
-    __all__.extend(["DispatchService", "WarehouseCapacityService"])
-except ModuleNotFoundError:
-    pass
+__all__ = [
+    "DispatchService",
+    "DuplicateMatch",
+    "TriageResult",
+    "TriageService",
+    "WarehouseCapacityService",
+]

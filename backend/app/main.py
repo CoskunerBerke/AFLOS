@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.errors import error_response, register_api_error_handler
 from app.api.v1.router import api_v1_router
+from app.core.security import AuthenticationError, PermissionDeniedError
 from app.db.integrity import (
     CapacityExceededError,
     ConcurrencyConflictError,
@@ -107,31 +108,22 @@ def create_app(
 
     register_api_error_handler(application)
 
-    try:
-        from app.core.security import (  # type: ignore[import-not-found]
-            AuthenticationError,
-            PermissionDeniedError,
+    @application.exception_handler(AuthenticationError)
+    async def _auth_error_handler(
+        _: Request, exc: AuthenticationError
+    ) -> JSONResponse:
+        return error_response(
+            status.HTTP_401_UNAUTHORIZED,
+            "UNAUTHENTICATED",
+            str(exc),
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
-        @application.exception_handler(AuthenticationError)
-        async def _auth_error_handler(
-            _: Request, exc: AuthenticationError
-        ) -> JSONResponse:
-            return error_response(
-                status.HTTP_401_UNAUTHORIZED,
-                "UNAUTHENTICATED",
-                str(exc),
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
-        @application.exception_handler(PermissionDeniedError)
-        async def _permission_error_handler(
-            _: Request, exc: PermissionDeniedError
-        ) -> JSONResponse:
-            return error_response(status.HTTP_403_FORBIDDEN, "FORBIDDEN", str(exc))
-
-    except ModuleNotFoundError:
-        pass
+    @application.exception_handler(PermissionDeniedError)
+    async def _permission_error_handler(
+        _: Request, exc: PermissionDeniedError
+    ) -> JSONResponse:
+        return error_response(status.HTTP_403_FORBIDDEN, "FORBIDDEN", str(exc))
 
     @application.exception_handler(EntityNotFoundError)
     async def _not_found_handler(_: Request, exc: EntityNotFoundError) -> JSONResponse:

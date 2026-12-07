@@ -2,7 +2,18 @@
 
 from __future__ import annotations
 
+from app.schemas.auth import CurrentUserResponse, TokenRequest, TokenResponse
 from app.schemas.common import ErrorEnvelope, GeoCoordinates
+from app.schemas.dispatch import (
+    DispatchCreateRequest,
+    DispatchItemInput,
+    DispatchListResponse,
+    DispatchResponse,
+    MissionStatusUpdateRequest,
+    ProofMethodEnum,
+    ShipmentItemResponse,
+    ShipmentStatusEnum,
+)
 from app.schemas.map import (
     GeoJSONFeature,
     GeoJSONPointGeometry,
@@ -21,6 +32,14 @@ from app.schemas.requests import (
     DuplicateClusterHintOut,
     TriageSummaryOut,
 )
+from app.schemas.warehouse import (
+    CapacityMutationRequest,
+    CapacityMutationResponse,
+    CapacityTransferRequest,
+    CapacityTransferResponse,
+    WarehouseCapacityResponse,
+    WarehouseListResponse,
+)
 
 __all__ = [
     "AidRequestCreateInput",
@@ -31,6 +50,15 @@ __all__ = [
     "AidRequestListOut",
     "AidRequestReviewInput",
     "AidRequestTrackingOut",
+    "CapacityMutationRequest",
+    "CapacityMutationResponse",
+    "CapacityTransferRequest",
+    "CapacityTransferResponse",
+    "CurrentUserResponse",
+    "DispatchCreateRequest",
+    "DispatchItemInput",
+    "DispatchListResponse",
+    "DispatchResponse",
     "DuplicateClusterHintOut",
     "ErrorEnvelope",
     "GeoCoordinates",
@@ -38,55 +66,13 @@ __all__ = [
     "GeoJSONPointGeometry",
     "MapLayersResponse",
     "MapLayersSummary",
+    "MissionStatusUpdateRequest",
+    "ProofMethodEnum",
+    "ShipmentItemResponse",
+    "ShipmentStatusEnum",
+    "TokenRequest",
+    "TokenResponse",
     "TriageSummaryOut",
+    "WarehouseCapacityResponse",
+    "WarehouseListResponse",
 ]
-
-# Seamlessly re-export sibling schemas (auth, dispatch, warehouse) when merged.
-try:
-    from app.schemas.auth import (  # noqa: F401
-        CurrentUserResponse,
-        TokenRequest,
-        TokenResponse,
-    )
-    from app.schemas.dispatch import (  # noqa: F401
-        DispatchCreateRequest,
-        DispatchItemInput,
-        DispatchListResponse,
-        DispatchResponse,
-        MissionStatusUpdateRequest,
-        ProofMethodEnum,
-        ShipmentItemResponse,
-        ShipmentStatusEnum,
-    )
-    from app.schemas.warehouse import (  # noqa: F401
-        CapacityMutationRequest,
-        CapacityMutationResponse,
-        CapacityTransferRequest,
-        CapacityTransferResponse,
-        WarehouseCapacityResponse,
-        WarehouseListResponse,
-    )
-
-    __all__.extend(
-        [
-            "CurrentUserResponse",
-            "TokenRequest",
-            "TokenResponse",
-            "DispatchCreateRequest",
-            "DispatchItemInput",
-            "DispatchListResponse",
-            "DispatchResponse",
-            "MissionStatusUpdateRequest",
-            "ProofMethodEnum",
-            "ShipmentItemResponse",
-            "ShipmentStatusEnum",
-            "CapacityMutationRequest",
-            "CapacityMutationResponse",
-            "CapacityTransferRequest",
-            "CapacityTransferResponse",
-            "WarehouseCapacityResponse",
-            "WarehouseListResponse",
-        ]
-    )
-except ModuleNotFoundError:
-    pass
