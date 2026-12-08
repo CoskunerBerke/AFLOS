@@ -146,6 +146,10 @@ pytest --cov=app --cov-fail-under=50
 
 The repository includes [`render.yaml`](render.yaml) for deploying the backend as a Render Web Service (using `/healthz` as the health check path and auto-seeding SQLite by default, or PostgreSQL when `DATABASE_URL` is configured).
 
+### Vercel Deployment
+
+The backend can also be deployed on Vercel using [`backend/vercel.json`](backend/vercel.json) and [`backend/index.py`](backend/index.py). Set the project **Root Directory** to `backend` when importing the repository. When `DATABASE_URL` is not configured, the app automatically falls back to `/tmp/aflos_dev.db` on Vercel and seeds demo data on cold start.
+
 ---
 
 ## 8. License
