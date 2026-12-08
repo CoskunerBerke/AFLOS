@@ -15,6 +15,7 @@ from app.db.integrity import register_integrity_listeners
 from app.models.base import Base
 
 DEFAULT_DATABASE_URL = "sqlite:///./aflos_dev.db"
+VERCEL_DEFAULT_DATABASE_URL = "sqlite:////tmp/aflos_dev.db"
 
 
 def normalize_database_url(url: str) -> str:
@@ -28,7 +29,13 @@ def normalize_database_url(url: str) -> str:
 
 def get_database_url() -> str:
     """Resolve database connection string from environment or fallback."""
-    return normalize_database_url(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL))
+    env_url = os.getenv("DATABASE_URL")
+    if env_url:
+        return normalize_database_url(env_url)
+    default_url = (
+        VERCEL_DEFAULT_DATABASE_URL if os.getenv("VERCEL") else DEFAULT_DATABASE_URL
+    )
+    return normalize_database_url(default_url)
 
 
 def create_db_engine(
