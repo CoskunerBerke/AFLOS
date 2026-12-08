@@ -12,7 +12,7 @@ from logging.config import fileConfig
 from typing import Any
 
 from alembic import context
-from sqlalchemy import JSON, engine_from_config, pool
+from sqlalchemy import JSON, engine_from_config, pool, text
 from sqlalchemy.engine import Connection
 
 # Ensure all ORM entities are imported so Base.metadata is fully populated.
@@ -148,6 +148,10 @@ def _configure_and_run(connection: Connection) -> None:
     )
 
     with context.begin_transaction():
+        if connection.dialect.name == "postgresql":
+            # Keep reflection scoped to `public` so PostGIS's bundled `tiger`
+            # geocoder schema tables are not treated as unmanaged app tables.
+            connection.execute(text("SET LOCAL search_path TO public"))
         context.run_migrations()
 
 
