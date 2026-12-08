@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -77,10 +78,22 @@ def create_app(
     else:
         resolved_factory = session_factory
 
+    init_lock = threading.Lock()
+    initialized = False
+
+    def _ensure_initialized() -> None:
+        nonlocal initialized
+        if initialized or owned_engine is None:
+            return
+        with init_lock:
+            if initialized:
+                return
+            _init_and_seed(owned_engine, resolved_factory, should_seed)
+            initialized = True
+
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        if owned_engine is not None:
-            _init_and_seed(owned_engine, resolved_factory, should_seed)
+        _ensure_initialized()
         try:
             yield
         finally:
@@ -111,6 +124,14 @@ def create_app(
     )
     application.state.engine = owned_engine
     application.state.session_factory = resolved_factory
+
+    @application.middleware("http")
+    async def _lazy_init_middleware(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        _ensure_initialized()
+        return await call_next(request)
 
     cors_origins_raw = os.getenv(
         "AFLOS_CORS_ORIGINS",
