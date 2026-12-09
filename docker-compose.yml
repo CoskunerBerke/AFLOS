@@ -33,6 +33,24 @@ services:
       AFLOS_SECRET_KEY: ${AFLOS_SECRET_KEY:-aflos-sprint3-dev-secret-key}
       AFLOS_DEMO_PASSWORD: ${AFLOS_DEMO_PASSWORD:-aflos-demo-2026}
       AFLOS_TOKEN_TTL_SECONDS: ${AFLOS_TOKEN_TTL_SECONDS:-86400}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 15
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:80"
 
 volumes:
   postgres_data:
