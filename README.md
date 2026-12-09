@@ -123,32 +123,46 @@ docker compose up --build
 ```
 
 Once started:
-- Swagger UI: `http://localhost:8000/docs`
-- Health check: `http://localhost:8000/healthz`
+- Web Frontend: `http://localhost:3000`
+- Backend Swagger UI: `http://localhost:8000/docs`
+- Backend Health check: `http://localhost:8000/healthz`
 
 Environment variable defaults are documented in [`.env.example`](.env.example).
 
-### Running Locally without Docker (SQLite)
+### Running Locally without Docker
 
+Backend (SQLite):
 ```bash
 pip install -r backend/requirements.txt
 python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
 ```
 
+Frontend (Vite dev server):
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
 ### Running Tests and Coverage
 
 ```bash
+# Backend unit, integration, E2E and Alembic migration tests (>=50% gate)
 cd backend
 pytest --cov=app --cov-fail-under=50
+
+# Frontend typecheck, unit tests and production build
+cd ../frontend
+npm run lint
+npm run test
+npm run build
 ```
 
-### Render Deployment
+### Live Deployment (Vercel)
 
-The repository includes [`render.yaml`](render.yaml) for deploying the backend as a Render Web Service (using `/healthz` as the health check path and auto-seeding SQLite by default, or PostgreSQL when `DATABASE_URL` is configured).
+- Deployed Backend API & Swagger UI: [https://aflos.vercel.app](https://aflos.vercel.app) ([`/docs`](https://aflos.vercel.app/docs), [`/healthz`](https://aflos.vercel.app/healthz))
 
-### Vercel Deployment
-
-The backend can also be deployed on Vercel using [`backend/vercel.json`](backend/vercel.json) and [`backend/index.py`](backend/index.py). Set the project **Root Directory** to `backend` when importing the repository. When `DATABASE_URL` is not configured, the app automatically falls back to `/tmp/aflos_dev.db` on Vercel and seeds demo data on cold start.
+The backend is configured for Vercel via [`backend/vercel.json`](backend/vercel.json) and [`backend/index.py`](backend/index.py) (Root Directory: `backend`, auto-falling back to `/tmp/aflos_dev.db` with demo seeding when `DATABASE_URL` is unset). [`render.yaml`](render.yaml) is also included for Render deployments.
 
 ---
 

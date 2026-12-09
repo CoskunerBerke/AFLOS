@@ -104,6 +104,36 @@ jobs:
             backend/coverage.xml
             backend/htmlcov/
 
+  frontend-tests:
+    name: Frontend Typecheck, Unit Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Typecheck Frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run Frontend Unit Tests
+        working-directory: frontend
+        run: npm run test
+
+      - name: Build Frontend Bundle
+        working-directory: frontend
+        run: npm run build
+
   docker-check:
     name: Docker Compose Build & Smoke Test
     runs-on: ubuntu-latest
@@ -117,7 +147,7 @@ jobs:
       - name: Build and Start Services
         run: docker compose up -d --build
 
-      - name: Verify Running Backend Endpoints
+      - name: Verify Running Backend & Frontend Endpoints
         run: |
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/healthz; then
@@ -136,6 +166,8 @@ jobs:
           curl -fsS -o /dev/null -w "/docs -> %{http_code}\n" http://127.0.0.1:8000/docs
           curl -fsS -o /dev/null -w "/api/v1/map/layers -> %{http_code}\n" http://127.0.0.1:8000/api/v1/map/layers
           curl -fsS -H "X-API-Key: aflos-key-coordinator" -o /dev/null -w "/api/v1/warehouses -> %{http_code}\n" http://127.0.0.1:8000/api/v1/warehouses
+          curl -fsS -o /dev/null -w "frontend / -> %{http_code}\n" http://127.0.0.1:3000/
+          curl -fsS -o /dev/null -w "frontend /api/v1/map/layers -> %{http_code}\n" http://127.0.0.1:3000/api/v1/map/layers
 
       - name: Verify Alembic Migrations & PostGIS Schema Parity
         run: |
