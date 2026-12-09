@@ -1,0 +1,54 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+:root {
+  --color-emergency-red: #DC2626;
+  --color-emergency-dark: #991B1B;
+  --color-warning-amber: #D97706;
+  --color-logistics-blue: #2563EB;
+  --color-success-green: #16A34A;
+  --color-slate-900: #0F172A;
+  --color-slate-600: #475569;
+  --color-canvas-light: #F8FAFC;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--color-canvas-light);
+  color: var(--color-slate-900);
+}
+
+.font-mono-code {
+  font-family: 'Space Mono', 'Courier New', monospace;
+}
+
+/* Protect Leaflet map panes and tiles from Tailwind v4 Preflight & re-renders */
+.leaflet-container {
+  z-index: 1;
+  overflow: hidden !important;
+  position: relative !important;
+  background: #e2e8f0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.leaflet-container img,
+.leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.aflos-pulse-marker {
+  animation: aflosPulse 2s infinite;
+}
+
+@keyframes aflosPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(220, 38, 38, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+  }
+}
