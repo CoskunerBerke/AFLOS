@@ -86,7 +86,7 @@ jobs:
 
       - name: Lint Backend Code
         run: |
-          ruff check --select E,F,W --ignore E501 backend/app
+          ruff check --select E,F,W --ignore E501 backend/app backend/alembic
           ruff check --select E9,F63,F7,F82 backend/tests
 
       - name: Run Pytest and Coverage Gate
@@ -136,6 +136,13 @@ jobs:
           curl -fsS -o /dev/null -w "/docs -> %{http_code}\n" http://127.0.0.1:8000/docs
           curl -fsS -o /dev/null -w "/api/v1/map/layers -> %{http_code}\n" http://127.0.0.1:8000/api/v1/map/layers
           curl -fsS -H "X-API-Key: aflos-key-coordinator" -o /dev/null -w "/api/v1/warehouses -> %{http_code}\n" http://127.0.0.1:8000/api/v1/warehouses
+
+      - name: Verify Alembic Migrations & PostGIS Schema Parity
+        run: |
+          docker compose exec -T backend alembic current
+          docker compose exec -T backend alembic check
+          docker compose exec -T db psql -U aflos -d aflos -c "SELECT PostGIS_Version();"
+          docker compose exec -T db psql -U aflos -d aflos -c "\dt"
 
       - name: Print Container Logs on Failure
         if: failure()

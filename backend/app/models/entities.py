@@ -37,6 +37,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
+    func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -58,6 +61,12 @@ USER_ROLES = (
     "ADMIN",
 )
 AID_ZONE_STATUSES = ("ACTIVE", "DEACTIVATED")
+WAREHOUSE_TIERS = (
+    "CENTRAL_HUB",
+    "REGIONAL_HUB",
+    "STAGING_GROUND",
+    "FIELD_DEPOT",
+)
 REVIEW_STATUSES = ("PENDING_VERIFICATION", "VERIFIED", "REJECTED")
 AID_REQUEST_STATES = (
     "PENDING",
@@ -112,7 +121,10 @@ class UserAccount(Base):
     )
     role: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        server_default=func.now(),
     )
 
     vehicles: Mapped[list[Vehicle]] = relationship(
@@ -141,7 +153,7 @@ class AidZone(Base):
     longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     disaster_type: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(
-        String(24), nullable=False, default="ACTIVE"
+        String(24), nullable=False, default="ACTIVE", server_default="ACTIVE"
     )
 
     warehouses: Mapped[list[Warehouse]] = relationship(
@@ -163,6 +175,7 @@ class Warehouse(Base):
 
     __tablename__ = "warehouse"
     __table_args__ = (
+        CheckConstraint(_in_clause("tier", WAREHOUSE_TIERS), name="valid_tier"),
         CheckConstraint("latitude BETWEEN -90 AND 90", name="valid_latitude"),
         CheckConstraint("longitude BETWEEN -180 AND 180", name="valid_longitude"),
         CheckConstraint("max_capacity_m3 > 0", name="positive_max_capacity"),
@@ -171,6 +184,7 @@ class Warehouse(Base):
             "used_capacity_m3 <= max_capacity_m3", name="used_within_max_capacity"
         ),
         CheckConstraint("version >= 1", name="positive_version"),
+        Index("ix_warehouse_zone_id", "zone_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -181,7 +195,10 @@ class Warehouse(Base):
     )
     name: Mapped[str] = mapped_column(String(160), nullable=False, unique=True)
     tier: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="REGIONAL_HUB"
+        String(32),
+        nullable=False,
+        default="REGIONAL_HUB",
+        server_default="REGIONAL_HUB",
     )
     latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
@@ -189,9 +206,14 @@ class Warehouse(Base):
         Numeric(14, 2), nullable=False
     )
     used_capacity_m3: Mapped[Decimal] = mapped_column(
-        Numeric(14, 2), nullable=False, default=Decimal("0.00")
+        Numeric(14, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
     )
-    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
 
     zone: Mapped[Optional[AidZone]] = relationship(back_populates="warehouses")
     stock_items: Mapped[list[StockItem]] = relationship(
@@ -225,6 +247,7 @@ class StockItem(Base):
         CheckConstraint("unit_volume_m3 > 0", name="positive_unit_volume"),
         CheckConstraint("version >= 1", name="positive_version"),
         Index("ix_stock_warehouse", "warehouse_id"),
+        Index("ix_stock_item_category", "category"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -240,14 +263,22 @@ class StockItem(Base):
         Numeric(14, 2), nullable=False
     )
     reserved_quantity: Mapped[Decimal] = mapped_column(
-        Numeric(14, 2), nullable=False, default=Decimal("0.00")
+        Numeric(14, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
     )
     unit_volume_m3: Mapped[Decimal] = mapped_column(
-        Numeric(10, 4), nullable=False, default=Decimal("0.0500")
+        Numeric(10, 4),
+        nullable=False,
+        default=Decimal("0.0500"),
+        server_default=text("0.0500"),
     )
     barcode: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     lot_number: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
 
     warehouse: Mapped[Warehouse] = relationship(back_populates="stock_items")
     reservations: Mapped[list[StockReservation]] = relationship(
@@ -282,6 +313,8 @@ class AidRequest(Base):
         ),
         Index("ix_request_review_zone", "zone_id", "review_status"),
         Index("ix_request_state", "lifecycle_state"),
+        Index("ix_aid_request_reporter_id", "reporter_id"),
+        Index("ix_aid_request_category_submitted", "category", "submitted_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -295,15 +328,26 @@ class AidRequest(Base):
     )
     category: Mapped[str] = mapped_column(String(32), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    affected_people: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    has_infants: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    has_elderly: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    has_injured: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    affected_people: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    has_infants: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    has_elderly: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    has_injured: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     review_status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="PENDING_VERIFICATION"
+        String(32),
+        nullable=False,
+        default="PENDING_VERIFICATION",
+        server_default="PENDING_VERIFICATION",
     )
     lifecycle_state: Mapped[str] = mapped_column(
-        String(24), nullable=False, default="PENDING"
+        String(24), nullable=False, default="PENDING", server_default="PENDING"
     )
     latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
@@ -317,7 +361,10 @@ class AidRequest(Base):
         String(128), nullable=True, unique=True
     )
     submitted_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        server_default=func.now(),
     )
 
     reporter: Mapped[Optional[UserAccount]] = relationship(
@@ -344,6 +391,7 @@ class AidRequestLine(Base):
     __table_args__ = (
         CheckConstraint(_in_clause("category", AID_CATEGORIES), name="valid_category"),
         CheckConstraint("quantity > 0", name="positive_quantity"),
+        Index("ix_aid_request_line_request_id", "request_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -369,6 +417,7 @@ class TriageScore(Base):
         CheckConstraint(
             "urgency_score BETWEEN 1.0 AND 10.0", name="valid_urgency_score"
         ),
+        Index("ix_triage_score_priority", "priority_score"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -384,7 +433,10 @@ class TriageScore(Base):
     urgency_score: Mapped[Decimal] = mapped_column(Numeric(3, 1), nullable=False)
     rationale: Mapped[str] = mapped_column(Text, nullable=False)
     computed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        server_default=func.now(),
     )
 
     request: Mapped[AidRequest] = relationship(back_populates="triage_score")
@@ -404,6 +456,7 @@ class AidNeed(Base):
             name="allocated_within_required",
         ),
         CheckConstraint("version >= 1", name="positive_version"),
+        Index("ix_aid_need_zone_id", "zone_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -419,12 +472,20 @@ class AidNeed(Base):
         Numeric(14, 2), nullable=False
     )
     reserved_quantity: Mapped[Decimal] = mapped_column(
-        Numeric(14, 2), nullable=False, default=Decimal("0.00")
+        Numeric(14, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
     )
     delivered_quantity: Mapped[Decimal] = mapped_column(
-        Numeric(14, 2), nullable=False, default=Decimal("0.00")
+        Numeric(14, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
     )
-    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
 
     zone: Mapped[AidZone] = relationship(back_populates="aid_needs")
 
@@ -467,9 +528,11 @@ class TimeSlot(Base):
     )
     max_vehicles: Mapped[int] = mapped_column(Integer, nullable=False)
     assigned_vehicles: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
+        Integer, nullable=False, default=0, server_default=text("0")
     )
-    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
 
     zone: Mapped[AidZone] = relationship(back_populates="time_slots")
 
@@ -488,6 +551,7 @@ class Vehicle(Base):
         ),
         CheckConstraint("capacity_kg > 0", name="positive_capacity_kg"),
         CheckConstraint("capacity_m3 > 0", name="positive_capacity_m3"),
+        Index("ix_vehicle_carrier_id", "carrier_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -502,7 +566,10 @@ class Vehicle(Base):
     vehicle_type: Mapped[str] = mapped_column(String(32), nullable=False)
     capacity_kg: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     capacity_m3: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False, default=Decimal("15.00")
+        Numeric(10, 2),
+        nullable=False,
+        default=Decimal("15.00"),
+        server_default=text("15.00"),
     )
 
     carrier: Mapped[UserAccount] = relationship(back_populates="vehicles")
@@ -515,6 +582,10 @@ class Shipment(Base):
     __table_args__ = (
         CheckConstraint(_in_clause("status", SHIPMENT_STATUSES), name="valid_status"),
         Index("ix_shipment_zone", "target_zone_id", "status"),
+        Index("ix_shipment_carrier_id", "carrier_id"),
+        Index("ix_shipment_vehicle_id", "vehicle_id"),
+        Index("ix_shipment_time_slot_id", "time_slot_id"),
+        Index("ix_shipment_source_warehouse_id", "source_warehouse_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -536,13 +607,20 @@ class Shipment(Base):
         GUID(), ForeignKey("warehouse.id", ondelete="RESTRICT"), nullable=True
     )
     status: Mapped[str] = mapped_column(
-        String(24), nullable=False, default="ASSIGNED"
+        String(24), nullable=False, default="ASSIGNED", server_default="ASSIGNED"
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        server_default=func.now(),
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
     )
 
     items: Mapped[list[ShipmentItem]] = relationship(
@@ -562,6 +640,8 @@ class ShipmentItem(Base):
             "actual_delivered_quantity IS NULL OR actual_delivered_quantity >= 0",
             name="non_negative_actual_delivered",
         ),
+        Index("ix_shipment_item_shipment_id", "shipment_id"),
+        Index("ix_shipment_item_aid_need_id", "aid_need_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -595,6 +675,8 @@ class StockReservation(Base):
             _in_clause("status", RESERVATION_STATUSES), name="valid_status"
         ),
         CheckConstraint("quantity > 0", name="positive_quantity"),
+        Index("ix_stock_reservation_stock_item_id", "stock_item_id"),
+        Index("ix_stock_reservation_shipment_item_id", "shipment_item_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -608,10 +690,13 @@ class StockReservation(Base):
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     status: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="ACTIVE"
+        String(16), nullable=False, default="ACTIVE", server_default="ACTIVE"
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        server_default=func.now(),
     )
 
     stock_item: Mapped[StockItem] = relationship(back_populates="reservations")
@@ -626,6 +711,8 @@ class HandoverProof(Base):
         CheckConstraint(
             _in_clause("proof_method", PROOF_METHODS), name="valid_proof_method"
         ),
+        Index("ix_handover_proof_shipment_id", "shipment_id"),
+        Index("ix_handover_proof_verifier_user_id", "verifier_user_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -643,7 +730,7 @@ class HandoverProof(Base):
         DateTime(timezone=True), nullable=True
     )
     server_verified: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False, server_default=false()
     )
 
 
@@ -657,6 +744,7 @@ class AuditEntry(Base):
     __tablename__ = "audit_entry"
     __table_args__ = (
         Index("ix_audit_entity", "entity_type", "entity_id", "occurred_at"),
+        Index("ix_audit_entry_actor_id", "actor_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -669,7 +757,10 @@ class AuditEntry(Base):
     entity_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False)
     action: Mapped[str] = mapped_column(String(64), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        server_default=func.now(),
     )
     payload: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
 
@@ -686,6 +777,7 @@ class IdempotencyRecord(Base):
             "idempotency_key",
             name="ux_idempotency_request",
         ),
+        Index("ix_idempotency_record_expires_at", "expires_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

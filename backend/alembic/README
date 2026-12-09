@@ -1,0 +1,23 @@
+# AFLOS Alembic Database Migrations
+
+Single-database migration environment linked to `app.models.base.Base.metadata`
+(all 16 Sprint 2 UML/ERD & Sprint 3 MVP ORM entities).
+
+## Common Commands (run from `backend/`)
+
+```bash
+# Apply all migrations (reads DATABASE_URL, defaults to local SQLite if unset)
+alembic upgrade head
+
+# Verify schema parity with ORM models (zero drift check)
+alembic check
+
+# Generate SQL preview without touching a live database
+DATABASE_URL=postgresql+psycopg2://aflos:aflos@localhost:5432/aflos alembic upgrade head --sql
+
+# Roll back cleanly to empty schema
+alembic downgrade base
+
+# Generate a new migration after editing app/models/entities.py
+alembic revision --autogenerate -m "describe_change"
+```
