@@ -1,8 +1,9 @@
-# AFLOS – Disaster Logistics & Aid Coordination System
+# AFLOS - Disaster Logistics & Aid Coordination System
 **Afet Lojistik ve Koordinasyon Sistemi**  
-**Course:** SENG 321 (BM 321) – Software Engineering Project (Team 2)  
-**Current Release:** [`v0.2.0-sprint2`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.2.0-sprint2) (*Sprint 2 – Detailed Requirements (SRS), Architecture (C4/UML) & UI/UX Prototyping*)  
-**Previous Release:** [`v0.1.0-sprint1`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.1.0-sprint1) (*Sprint 1 – Project Foundation & Team Operating Model*)
+**Course:** SENG 321 (BM 321) - Software Engineering Project (Team 2)  
+**Current Release:** [`v0.3.0-mvp`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.3.0-mvp) (*Sprint 3 - Working MVP, GitHub Actions CI & Automated Unit Testing*)  
+**Live Deployment:** [https://aflos.vercel.app](https://aflos.vercel.app) ([`/docs`](https://aflos.vercel.app/docs), [`/healthz`](https://aflos.vercel.app/healthz))  
+**Previous Releases:** [`v0.2.0-sprint2`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.2.0-sprint2) | [`v0.1.0-sprint1`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.1.0-sprint1)
 
 ---
 
@@ -11,7 +12,21 @@
 
 ---
 
-## 2. Sprint 2 Deliverable Index (`v0.2.0-sprint2`)
+## 2. Sprint 3 Deliverable Index (`v0.3.0-mvp`)
+
+| Sprint 3 Deliverable | Primary Artifact Path(s) | Responsible Role / Owner | Tracked Issues & Pull Requests |
+|---|---|---|---|
+| **1. Backend Core API (US-01, US-02, US-03)** | [`backend/app/api/v1/endpoints/requests.py`](backend/app/api/v1/endpoints/requests.py), [`map_layers.py`](backend/app/api/v1/endpoints/map_layers.py), [`services/triage.py`](backend/app/services/triage.py) | Implementation (`@ulasbalci0653`) | [Issue #49](https://github.com/CoskunerBerke/AFLOS/issues/49), [PR #57](https://github.com/CoskunerBerke/AFLOS/pull/57) |
+| **2. Dispatch, Mission Status, Capacity & RBAC (US-04, US-05, US-10)** | [`backend/app/api/v1/endpoints/dispatch.py`](backend/app/api/v1/endpoints/dispatch.py), [`warehouses.py`](backend/app/api/v1/endpoints/warehouses.py), [`core/security.py`](backend/app/core/security.py) | Backend / SM (`@Noct-0`) | [Issue #47](https://github.com/CoskunerBerke/AFLOS/issues/47), [PR #56](https://github.com/CoskunerBerke/AFLOS/pull/56) |
+| **3. MVP Web Frontend & Leaflet GIS Map** | [`frontend/`](frontend/) (React + TypeScript + Vite, 6 RBAC portals, 15 unit tests, `frontend/Dockerfile`) | Frontend / PO (`@kaanklnc`) | [Issue #48](https://github.com/CoskunerBerke/AFLOS/issues/48), [PR #63](https://github.com/CoskunerBerke/AFLOS/pull/63) |
+| **4. Database Schema, PostGIS, Alembic, Seeds & Locks** | [`backend/alembic/`](backend/alembic/), [`backend/app/db/seeds.py`](backend/app/db/seeds.py), [`backend/app/db/locks.py`](backend/app/db/locks.py) | Lead Architects (`@kurdoglu25`, `@akgozmirza`) | [Issue #50](https://github.com/CoskunerBerke/AFLOS/issues/50), [Issue #55](https://github.com/CoskunerBerke/AFLOS/issues/55), [PR #46](https://github.com/CoskunerBerke/AFLOS/pull/46), [PR #64](https://github.com/CoskunerBerke/AFLOS/pull/64) |
+| **5. Automated Tests (>= 50% Coverage) & QA Report** | [`backend/tests/`](backend/tests/) (63 passed, 91.56% cov), [`docs/testing/sprint3_test_and_coverage_report.md`](docs/testing/sprint3_test_and_coverage_report.md) | QA (`@clickOMorphism`) | [Issue #51](https://github.com/CoskunerBerke/AFLOS/issues/51), [PR #62](https://github.com/CoskunerBerke/AFLOS/pull/62) |
+| **6. Docker Compose, GitHub Actions CI & Live Deployment** | [`docker-compose.yml`](docker-compose.yml), [`backend/Dockerfile`](backend/Dockerfile), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`backend/vercel.json`](backend/vercel.json) | DevOps (`@CoskunerBerke`) | [Issue #52](https://github.com/CoskunerBerke/AFLOS/issues/52), [PR #58](https://github.com/CoskunerBerke/AFLOS/pull/58), [PR #60](https://github.com/CoskunerBerke/AFLOS/pull/60), [PR #65](https://github.com/CoskunerBerke/AFLOS/pull/65) |
+| **7. Sprint 3 Agile Governance & Submission Manifest** | [`docs/agile/raci_matrix_sprint3.md`](docs/agile/raci_matrix_sprint3.md), [`docs/agile/sprint3_ceremonies.md`](docs/agile/sprint3_ceremonies.md), [`docs/submissions/sprint3_submission_manifest.md`](docs/submissions/sprint3_submission_manifest.md) | SM (`@Noct-0`), PO (`@kaanklnc`), DevOps (`@CoskunerBerke`) | [Issue #53](https://github.com/CoskunerBerke/AFLOS/issues/53), [Issue #54](https://github.com/CoskunerBerke/AFLOS/issues/54), [PR #66](https://github.com/CoskunerBerke/AFLOS/pull/66) |
+
+---
+
+## 3. Sprint 2 Deliverable Index (`v0.2.0-sprint2`)
 
 All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI/UX prototypes, and governance records are organized below:
 
@@ -27,7 +42,7 @@ All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI
 
 ---
 
-## 3. Sprint 1 Deliverable Index (`v0.1.0-sprint1`)
+## 4. Sprint 1 Deliverable Index (`v0.1.0-sprint1`)
 
 | Deliverable | Title | Primary File Path(s) | Responsible Role / Owner | Tracked Issue & PR |
 |---|---|---|---|---|
@@ -41,7 +56,7 @@ All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI
 
 ---
 
-## 4. Team Members & Role Distribution
+## 5. Team Members & Role Distribution
 
 | Name | Student Number | Role Title | GitHub Profile | Dedicated Branch |
 |---|---|---|---|---|
@@ -55,57 +70,46 @@ All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI
 
 ---
 
-## 5. Repository Structure
+## 6. Repository Structure
 
 ```text
 AFLOS/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                                        # Automated Sprint 1 & 2 Deliverable & OpenAPI CI check
+│       └── ci.yml                                        # Full-stack CI (OpenAPI, Backend pytest >=50% cov, Frontend, Docker PostGIS)
 ├── api/
-│   └── openapi.yaml                                      # Deliverable 03: OpenAPI 3.1.0 Contract (3,032 lines)
+│   └── openapi.yaml                                      # OpenAPI 3.1.0 Contract
+├── backend/
+│   ├── alembic/                                          # PostgreSQL/PostGIS Alembic migrations
+│   ├── app/                                              # FastAPI API, services, ORM models, locks, seeds, RBAC
+│   ├── tests/                                            # Pytest unit, integration, E2E and migration tests (63 passed, 91.56% cov)
+│   ├── Dockerfile                                        # Backend container image
+│   ├── index.py                                          # Vercel serverless entrypoint
+│   └── vercel.json                                       # Vercel Python FastAPI routing config
+├── frontend/
+│   ├── src/                                              # React + TypeScript + Vite web app, Leaflet GIS map, 15 unit tests
+│   ├── Dockerfile                                        # Multi-stage Vite + Nginx container image
+│   └── nginx.conf                                        # SPA routing and /api/ reverse proxy
 ├── docs/
-│   ├── agile/
-│   │   ├── impediment_log.md                             # Sprint 2 Impediment Tracking Register
-│   │   ├── raci_matrix_sprint2.md                        # Sprint 2 RACI Responsibility Matrix (S2-ACT-01..24)
-│   │   └── sprint2_ceremonies.md                         # Sprint 2 Kickoff, Stand-up & Pre-Submission Logs
-│   ├── architecture/
-│   │   ├── diagrams/                                     # C4 (DSL, DOT, MMD, SVG) & UML (PUML, DOT, SVG) diagrams
-│   │   ├── 03-openapi-draft-guide.md                     # OpenAPI 3.1.0 Architecture & Traceability Guide
-│   │   ├── c4_model.md                                   # Sprint 2 C4 Model (Context, Container, Component & ADRs)
-│   │   ├── openapi-validation-report.json                # Automated OpenAPI validation output
-│   │   ├── uml_diagrams.md                               # Sprint 2 UML Class, Sequence, State & ER Diagrams
-│   │   ├── uml_schema_proposal.sql                       # PostgreSQL / PostGIS DDL Schema Proposal
-│   │   └── uml_validation_report.json                    # Automated UML diagram validation report
-│   ├── quality/
-│   │   └── nfr_quality_measures.md                       # Sprint 2 QA NFR Verification Benchmarks & Thresholds
-│   ├── requirements/
-│   │   ├── 01-project-proposal.md                        # Sprint 1 Project Proposal & Problem Statement
-│   │   ├── 02-system-vision-and-boundary.md              # Sprint 1 System Vision, Boundary & Context Diagram
-│   │   ├── 06-initial-product-backlog.md                 # Sprint 1 Initial Product Backlog
-│   │   ├── 06-refined-product-backlog.md                 # Sprint 2 Refined Product Backlog (64 SP, Gherkin ACs)
-│   │   ├── 07-software-requirements-specification.md     # Sprint 2 Detailed IEEE 830 / ISO 29148 SRS
-│   │   ├── 08-non-functional-requirements.md             # Sprint 2 ISO/IEC 25010 Non-Functional Requirements
-│   │   └── 09-user-flows-and-ui-spec.md                  # Sprint 2 End-to-End User Flows & UI Specification
-│   ├── scrum/
-│   │   ├── 04-meeting-minutes.md                         # Sprint 1 Ceremony Logs
-│   │   └── 04-raci-matrix.md                             # Sprint 1 RACI Matrix
-│   ├── submissions/
-│   │   └── sprint2_submission_manifest.md                # Official Sprint 2 Submission Manifest & Cover Sheet
-│   ├── ui_ux/
-│   │   ├── screenshots/                                  # High-Fidelity 1440x900 Desktop Web SVG Prototypes
-│   │   └── figma_prototype.md                            # Interactive Figma Prototype Links & Screen Walkthrough
-│   └── git_flow_rules.md                                 # Git-Flow & Branch Protection Rules
+│   ├── agile/                                            # Sprint 2 & Sprint 3 RACI matrices, ceremony notes, impediment logs
+│   ├── architecture/                                     # C4, UML, ERD, SQL schema, DB concurrency guide
+│   ├── quality/                                          # ISO 25010 NFR quality measures
+│   ├── requirements/                                     # Proposal, Vision, Backlog, SRS, NFR, User Flows
+│   ├── scrum/                                            # Sprint 1 RACI & meeting minutes
+│   ├── submissions/                                      # Sprint 2 & Sprint 3 submission manifests
+│   ├── testing/                                          # Sprint 3 QA test & coverage report
+│   └── ui_ux/                                            # Figma prototype dossier & SVG screens
 ├── tools/
-│   ├── requirements-openapi.txt                          # Python dependencies for OpenAPI schema validation
-│   └── validate_openapi.py                               # Automated OpenAPI 3.1.0 contract validator
-├── CONTRIBUTIONS.md                                      # Sprint 1 & Sprint 2 Individual Contributions & Evidence
-└── README.md                                             # Project overview and deliverable index
+│   └── validate_openapi.py                               # OpenAPI 3.1.0 validator
+├── docker-compose.yml                                    # PostGIS + FastAPI (:8000) + Nginx Frontend (:3000)
+├── render.yaml                                           # Render Web Service blueprint
+├── CONTRIBUTIONS.md                                      # Sprint 1, 2 & 3 individual contributions and GitHub links
+└── README.md                                             # Project overview and run instructions
 ```
 
 ---
 
-## 6. Validating the OpenAPI 3.1.0 Specification Locally
+## 7. Validating the OpenAPI 3.1.0 Specification Locally
 
 ```bash
 pip install -r tools/requirements-openapi.txt
@@ -114,9 +118,9 @@ python tools/validate_openapi.py
 
 ---
 
-## 7. Running the Backend (Sprint 3 Quick Start)
+## 8. Running the Application (Sprint 3 Quick Start)
 
-### Using Docker Compose (FastAPI + PostgreSQL)
+### Using Docker Compose (PostGIS + FastAPI + React/Nginx)
 
 ```bash
 docker compose up --build
@@ -166,5 +170,5 @@ The backend is configured for Vercel via [`backend/vercel.json`](backend/vercel.
 
 ---
 
-## 8. License
+## 9. License
 Licensed under the **Apache License, Version 2.0** (see rationale in [`docs/requirements/01-project-proposal.md`](docs/requirements/01-project-proposal.md)).
