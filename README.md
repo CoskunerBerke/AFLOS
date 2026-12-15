@@ -164,9 +164,9 @@ npm run build
 
 ### Live Deployment (Vercel)
 
-- Deployed Backend API & Swagger UI: [https://aflos.vercel.app](https://aflos.vercel.app) ([`/docs`](https://aflos.vercel.app/docs), [`/healthz`](https://aflos.vercel.app/healthz))
+- Deployed Web App & API: [https://aflos.vercel.app](https://aflos.vercel.app) ([`/docs`](https://aflos.vercel.app/docs), [`/healthz`](https://aflos.vercel.app/healthz))
 
-The backend is configured for Vercel via [`backend/vercel.json`](backend/vercel.json) and [`backend/index.py`](backend/index.py) (Root Directory: `backend`, auto-falling back to `/tmp/aflos_dev.db` with demo seeding when `DATABASE_URL` is unset). [`render.yaml`](render.yaml) is also included for Render deployments.
+The root [`vercel.json`](vercel.json) and [`api/index.py`](api/index.py) serve the Vite frontend (`frontend/dist`) at `/` and route `/api/*`, `/docs`, `/openapi.json`, and `/healthz` to FastAPI on the same domain (using `/tmp/aflos_dev.db` with demo seeding when `DATABASE_URL` is unset). [`render.yaml`](render.yaml) is also included for Render deployments.
 
 ---
 
