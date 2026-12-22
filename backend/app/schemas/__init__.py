@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
-from app.schemas.auth import CurrentUserResponse, TokenRequest, TokenResponse
+from app.schemas.auth import (
+    CitizenRegisterRequest,
+    CurrentUserResponse,
+    TokenRequest,
+    TokenResponse,
+)
 from app.schemas.common import ErrorEnvelope, GeoCoordinates
+from app.schemas.dashboard import (
+    DashboardNeedProgressItem,
+    DashboardSummaryResponse,
+)
 from app.schemas.dispatch import (
     DispatchCreateRequest,
     DispatchItemInput,
@@ -13,6 +22,11 @@ from app.schemas.dispatch import (
     ProofMethodEnum,
     ShipmentItemResponse,
     ShipmentStatusEnum,
+)
+from app.schemas.inventory import (
+    AlertSeverity,
+    InventoryAlertItem,
+    InventoryAlertsResponse,
 )
 from app.schemas.map import (
     GeoJSONFeature,
@@ -50,11 +64,15 @@ __all__ = [
     "AidRequestListOut",
     "AidRequestReviewInput",
     "AidRequestTrackingOut",
+    "AlertSeverity",
     "CapacityMutationRequest",
     "CapacityMutationResponse",
     "CapacityTransferRequest",
     "CapacityTransferResponse",
+    "CitizenRegisterRequest",
     "CurrentUserResponse",
+    "DashboardNeedProgressItem",
+    "DashboardSummaryResponse",
     "DispatchCreateRequest",
     "DispatchItemInput",
     "DispatchListResponse",
@@ -64,6 +82,8 @@ __all__ = [
     "GeoCoordinates",
     "GeoJSONFeature",
     "GeoJSONPointGeometry",
+    "InventoryAlertItem",
+    "InventoryAlertsResponse",
     "MapLayersResponse",
     "MapLayersSummary",
     "MissionStatusUpdateRequest",
