@@ -21,6 +21,8 @@ tools
 node_modules
 **/node_modules
 frontend/dist
+frontend/coverage
+.scannerwork
 .vscode
 .idea
 .DS_Store
