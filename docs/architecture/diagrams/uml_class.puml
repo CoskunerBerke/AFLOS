@@ -3,166 +3,219 @@ left to right direction
 hide circle
 skinparam classAttributeIconSize 0
 skinparam shadowing false
-title AFLOS Domain Class Diagram (design proposal)
-class UserAccount {
-  - id: UUID <<PK>>
-  - role: TEXT
-  - created_at: TIMESTAMPTZ
-  + canPerform(action: String): Boolean
+title AFLOS — Sprint 4 Implemented Domain Class Diagram (16 SQLAlchemy 2.0 ORM Entities)
+
+package "Access & Governance" {
+  class UserAccount {
+    - id: UUID <<PK>>
+    - full_name: VARCHAR(120)
+    - email: VARCHAR(160) [0..1] <<UK>>
+    - role: VARCHAR(32) <<CHECK: 6 roles>>
+    - created_at: TIMESTAMPTZ
+  }
+
+  class HandoverProof {
+    - id: UUID <<PK>>
+    - shipment_id: UUID <<FK RESTRICT>>
+    - verifier_user_id: UUID <<FK RESTRICT>>
+    - proof_method: VARCHAR(24) <<PLATE_CODE | SIGNED_QR>>
+    - proof_hash: VARCHAR(256)
+    - confirmed_at: TIMESTAMPTZ [0..1]
+    - server_verified: BOOLEAN = false
+  }
+
+  class AuditEntry <<Append-Only Trigger + ORM Guard>> {
+    - id: UUID <<PK>>
+    - actor_id: UUID [0..1] <<FK SET NULL>>
+    - entity_type: VARCHAR(64)
+    - entity_id: UUID
+    - action: VARCHAR(64)
+    - occurred_at: TIMESTAMPTZ
+    - payload: JSONB
+  }
+
+  class IdempotencyRecord {
+    - id: UUID <<PK>>
+    - actor_scope: VARCHAR(128) <<UK>>
+    - http_method: VARCHAR(12) <<UK>>
+    - path: VARCHAR(256) <<UK>>
+    - idempotency_key: VARCHAR(128) <<UK>>
+    - payload_hash: VARCHAR(128)
+    - result: JSONB
+    - expires_at: TIMESTAMPTZ
+  }
 }
-class AidZone {
-  - id: UUID <<PK>>
-  - name: TEXT
-  - latitude: NUMERIC(9,6)
-  - longitude: NUMERIC(9,6)
-  - disaster_type: TEXT
-  - status: TEXT
-  + deactivate(reason: String): void
+
+package "Intake, Triage & Geographic Zones" {
+  class AidZone <<PostGIS GiST SRID 4326>> {
+    - id: UUID <<PK>>
+    - name: VARCHAR(160) <<UK>>
+    - latitude: NUMERIC(9,6)
+    - longitude: NUMERIC(9,6)
+    - disaster_type: VARCHAR(64)
+    - status: VARCHAR(24) = 'ACTIVE'
+  }
+
+  class AidRequest <<PostGIS GiST + 6-State FSM>> {
+    - id: UUID <<PK>>
+    - reporter_id: UUID [0..1] <<FK SET NULL>>
+    - zone_id: UUID [0..1] <<FK SET NULL>>
+    - category: VARCHAR(32)
+    - description: TEXT [0..1]
+    - affected_people: INTEGER = 1
+    - has_infants: BOOLEAN = false
+    - has_elderly: BOOLEAN = false
+    - has_injured: BOOLEAN = false
+    - review_status: VARCHAR(32) = 'PENDING_VERIFICATION'
+    - lifecycle_state: VARCHAR(24) = 'PENDING'
+    - latitude: NUMERIC(9,6)
+    - longitude: NUMERIC(9,6)
+    - contact_phone_encrypted: BYTEA [0..1]
+    - urgency_score: NUMERIC(3,1) [0..1]
+    - tracking_token_hash: VARCHAR(128) [0..1] <<UK>>
+    - submitted_at: TIMESTAMPTZ
+  }
+
+  class AidRequestLine {
+    - id: UUID <<PK>>
+    - request_id: UUID <<FK CASCADE>>
+    - category: VARCHAR(32)
+    - item_name: VARCHAR(160)
+    - quantity: NUMERIC(14,2)
+    - unit: VARCHAR(32)
+  }
+
+  class TriageScore <<US-02 Deterministic Scoring>> {
+    - id: UUID <<PK>>
+    - request_id: UUID <<FK CASCADE, UK>>
+    - priority_score: INTEGER <<0..100>>
+    - urgency_score: NUMERIC(3,1) <<1.0..10.0>>
+    - rationale: TEXT
+    - computed_at: TIMESTAMPTZ
+  }
+
+  class AidNeed {
+    - id: UUID <<PK>>
+    - zone_id: UUID <<FK RESTRICT>>
+    - category: VARCHAR(32)
+    - item_name: VARCHAR(160)
+    - unit: VARCHAR(32)
+    - required_quantity: NUMERIC(14,2)
+    - reserved_quantity: NUMERIC(14,2) = 0.00
+    - delivered_quantity: NUMERIC(14,2) = 0.00
+    - version: INTEGER = 1
+    + open_deficit: Decimal
+  }
 }
-class AidRequest {
-  - id: UUID <<PK>>
-  - reporter_id: UUID <<FK>>
-  - zone_id: UUID <<FK>>
-  - review_status: TEXT
-  - lifecycle_state: TEXT
-  - latitude: NUMERIC(9,6)
-  - longitude: NUMERIC(9,6)
-  - contact_phone_encrypted: BYTEA
-  - urgency_score: NUMERIC(3,1)
-  - tracking_token_hash: TEXT
-  - submitted_at: TIMESTAMPTZ
-  + verify(): void
-  + archive(): void
+
+package "Warehouses & Physical Inventory" {
+  class Warehouse <<PostGIS GiST SRID 4326>> {
+    - id: UUID <<PK>>
+    - zone_id: UUID [0..1] <<FK SET NULL>>
+    - name: VARCHAR(160) <<UK>>
+    - tier: VARCHAR(32) = 'REGIONAL_HUB'
+    - latitude: NUMERIC(9,6)
+    - longitude: NUMERIC(9,6)
+    - max_capacity_m3: NUMERIC(14,2)
+    - used_capacity_m3: NUMERIC(14,2) = 0.00
+    - version: INTEGER = 1
+    + available_capacity_m3: Decimal
+    + occupancy_ratio: float
+  }
+
+  class StockItem <<Alias: InventoryItem>> {
+    - id: UUID <<PK>>
+    - warehouse_id: UUID <<FK RESTRICT>>
+    - category: VARCHAR(32)
+    - item_name: VARCHAR(160)
+    - unit: VARCHAR(32)
+    - on_hand_quantity: NUMERIC(14,2)
+    - reserved_quantity: NUMERIC(14,2) = 0.00
+    - unit_volume_m3: NUMERIC(10,4) = 0.0500
+    - barcode: VARCHAR(64) [0..1]
+    - lot_number: VARCHAR(64) [0..1]
+    - version: INTEGER = 1
+    + available_quantity: Decimal
+  }
+
+  class StockReservation {
+    - id: UUID <<PK>>
+    - stock_item_id: UUID <<FK RESTRICT>>
+    - shipment_item_id: UUID <<FK RESTRICT>>
+    - quantity: NUMERIC(14,2)
+    - status: VARCHAR(16) = 'ACTIVE'
+    - created_at: TIMESTAMPTZ
+  }
 }
-class AidRequestLine {
-  - id: UUID <<PK>>
-  - request_id: UUID <<FK>>
-  - category: TEXT
-  - item_name: TEXT
-  - quantity: NUMERIC(14,2)
-  - unit: TEXT
+
+package "Fleet, Slots & Dispatch Missions" {
+  class TimeSlot {
+    - id: UUID <<PK>>
+    - zone_id: UUID <<FK RESTRICT>>
+    - starts_at: TIMESTAMPTZ
+    - ends_at: TIMESTAMPTZ
+    - max_vehicles: INTEGER
+    - assigned_vehicles: INTEGER = 0
+    - version: INTEGER = 1
+    + has_capacity: bool
+  }
+
+  class Vehicle {
+    - id: UUID <<PK>>
+    - carrier_id: UUID <<FK RESTRICT>>
+    - license_plate: VARCHAR(32) <<UK>>
+    - vehicle_type: VARCHAR(32)
+    - capacity_kg: NUMERIC(14,2)
+    - capacity_m3: NUMERIC(10,2) = 15.00
+  }
+
+  class Shipment <<Alias: DispatchOrder | 7-State FSM>> {
+    - id: UUID <<PK>>
+    - carrier_id: UUID <<FK RESTRICT>>
+    - vehicle_id: UUID <<FK RESTRICT>>
+    - target_zone_id: UUID <<FK RESTRICT>>
+    - time_slot_id: UUID <<FK RESTRICT>>
+    - source_warehouse_id: UUID [0..1] <<FK RESTRICT>>
+    - status: VARCHAR(24) = 'ASSIGNED'
+    - created_at: TIMESTAMPTZ
+    - updated_at: TIMESTAMPTZ
+  }
+
+  class ShipmentItem {
+    - id: UUID <<PK>>
+    - shipment_id: UUID <<FK CASCADE>>
+    - aid_need_id: UUID <<FK RESTRICT>>
+    - pledged_quantity: NUMERIC(14,2)
+    - actual_delivered_quantity: NUMERIC(14,2) [0..1]
+  }
 }
-class AidNeed {
-  - id: UUID <<PK>>
-  - zone_id: UUID <<FK>>
-  - category: TEXT
-  - item_name: TEXT
-  - unit: TEXT
-  - required_quantity: NUMERIC(14,2)
-  - reserved_quantity: NUMERIC(14,2)
-  - delivered_quantity: NUMERIC(14,2)
-  + openDeficit(): Decimal
-}
-class TimeSlot {
-  - id: UUID <<PK>>
-  - zone_id: UUID <<FK>>
-  - starts_at: TIMESTAMPTZ
-  - ends_at: TIMESTAMPTZ
-  - max_vehicles: INTEGER
-  - assigned_vehicles: INTEGER
-  + hasCapacity(): Boolean
-}
-class Vehicle {
-  - id: UUID <<PK>>
-  - carrier_id: UUID <<FK>>
-  - license_plate: TEXT
-  - vehicle_type: TEXT
-  - capacity_kg: NUMERIC(14,2)
-  + isEligible(slot: TimeSlot): Boolean
-}
-class Shipment {
-  - id: UUID <<PK>>
-  - carrier_id: UUID <<FK>>
-  - vehicle_id: UUID <<FK>>
-  - target_zone_id: UUID <<FK>>
-  - time_slot_id: UUID <<FK>>
-  - status: TEXT
-  - created_at: TIMESTAMPTZ
-  - updated_at: TIMESTAMPTZ
-  + depart(): void
-  + confirmHandover(): void
-}
-class ShipmentItem {
-  - id: UUID <<PK>>
-  - shipment_id: UUID <<FK>>
-  - aid_need_id: UUID <<FK>>
-  - pledged_quantity: NUMERIC(14,2)
-  - actual_delivered_quantity: NUMERIC(14,2)
-  + reconcile(actual: Decimal): void
-}
-class Warehouse {
-  - id: UUID <<PK>>
-  - zone_id: UUID <<FK>>
-  - name: TEXT
-  - latitude: NUMERIC(9,6)
-  - longitude: NUMERIC(9,6)
-}
-class StockItem {
-  - id: UUID <<PK>>
-  - warehouse_id: UUID <<FK>>
-  - category: TEXT
-  - item_name: TEXT
-  - unit: TEXT
-  - on_hand_quantity: NUMERIC(14,2)
-  - reserved_quantity: NUMERIC(14,2)
-  - barcode: TEXT
-  - lot_number: TEXT
-  + availableQuantity(): Decimal
-}
-class StockReservation {
-  - id: UUID <<PK>>
-  - stock_item_id: UUID <<FK>>
-  - shipment_item_id: UUID <<FK>>
-  - quantity: NUMERIC(14,2)
-  - status: TEXT
-  + release(): void
-}
-class HandoverProof {
-  - id: UUID <<PK>>
-  - shipment_id: UUID <<FK>>
-  - verifier_user_id: UUID <<FK>>
-  - proof_method: TEXT
-  - proof_hash: TEXT
-  - confirmed_at: TIMESTAMPTZ
-  - server_verified: BOOLEAN
-  + validateProof(): Boolean
-}
-class AuditEntry {
-  - id: UUID <<PK>>
-  - actor_id: UUID <<FK>>
-  - entity_type: TEXT
-  - entity_id: UUID
-  - action: TEXT
-  - occurred_at: TIMESTAMPTZ
-  - payload: JSONB
-}
-class IdempotencyRecord {
-  - id: UUID <<PK>>
-  - actor_scope: TEXT
-  - http_method: TEXT
-  - path: TEXT
-  - idempotency_key: TEXT
-  - payload_hash: TEXT
-  - result: JSONB
-  - expires_at: TIMESTAMPTZ
-}
+
+' All 21 Foreign Key Associations
 UserAccount "0..1" -- "0..*" AidRequest : reporter_id
 AidZone "0..1" -- "0..*" AidRequest : zone_id
-AidRequest "1" -- "0..*" AidRequestLine : request_id
+AidRequest "1" *-- "0..*" AidRequestLine : request_id
+AidRequest "1" *-- "0..1" TriageScore : request_id (1:1 UK)
 AidZone "1" -- "0..*" AidNeed : zone_id
 AidZone "1" -- "0..*" TimeSlot : zone_id
+AidZone "0..1" -- "0..*" Warehouse : zone_id
+Warehouse "1" -- "0..*" StockItem : warehouse_id
 UserAccount "1" -- "0..*" Vehicle : carrier_id
 UserAccount "1" -- "0..*" Shipment : carrier_id
 Vehicle "1" -- "0..*" Shipment : vehicle_id
 AidZone "1" -- "0..*" Shipment : target_zone_id
 TimeSlot "1" -- "0..*" Shipment : time_slot_id
-Shipment "1" -- "0..*" ShipmentItem : shipment_id
+Warehouse "0..1" -- "0..*" Shipment : source_warehouse_id
+Shipment "1" *-- "0..*" ShipmentItem : shipment_id
 AidNeed "1" -- "0..*" ShipmentItem : aid_need_id
-AidZone "0..1" -- "0..*" Warehouse : zone_id
-Warehouse "1" -- "0..*" StockItem : warehouse_id
 StockItem "1" -- "0..*" StockReservation : stock_item_id
 ShipmentItem "1" -- "0..*" StockReservation : shipment_item_id
 Shipment "1" -- "0..*" HandoverProof : shipment_id
 UserAccount "1" -- "0..*" HandoverProof : verifier_user_id
 UserAccount "0..1" -- "0..*" AuditEntry : actor_id
+
+note bottom of IdempotencyRecord
+  Cross-dialect SQLAlchemy 2.0 ORM types (backend/app/models/base.py):
+  GUID -> PostgreSQL UUID / SQLite CHAR(36); JSONType -> JSONB / JSON.
+  Sprint 3/4 aliases: InventoryItem = StockItem, DispatchOrder = Shipment.
+end note
 @enduml

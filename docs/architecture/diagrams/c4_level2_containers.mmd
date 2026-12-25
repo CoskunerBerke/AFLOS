@@ -1,22 +1,24 @@
 flowchart LR
-  Users["People (Users)"] -->|HTTPS| Edge["NGINX Reverse Proxy (Container)"]
-  Edge -->|Serve| Web["Responsive Web Client (Container)"]
-  Web -->|REST /api/v1| Edge
-  Edge -->|Forward| API["REST API (Container)"]
-  API -->|ACID SQL| DB["PostgreSQL (Database)"]
-  Web -->|Map tiles| OSM["OpenStreetMap (External)"]
-  Web -.-> PWA["Service Worker + IndexedDB (SRS goal)"]
-  PWA -.->|Replay TBD| API
-  Edge -.-> Cache["Public cache (optional)"]
-  Cache -.-> API
-  Extensions["Warehouse / Triage / Route / SMS (SRS goals)"] -.-> API
-  Extensions -.-> Redis["Redis spatial cache (SRS goal)"]
-  Extensions -.-> SMS["SMS Gateway (External SRS goal)"]
-  classDef baseline fill:#1168bd,color:#fff,stroke:#084b8a
-  classDef data fill:#34774e,color:#fff,stroke:#205632
-  classDef external fill:#777,color:#fff,stroke:#555
-  classDef proposal fill:#fff1cf,color:#493f28,stroke:#b78e24,stroke-dasharray:5 4
-  class Edge,Web,API baseline
-  class DB data
-  class Users,OSM external
-  class PWA,Cache,Extensions,Redis,SMS proposal
+  Users["6 RBAC Actors (Web / Mobile)"] -->|HTTPS| Edge["NGINX Alpine / Vercel Edge<br/>Static SPA + /api/* Proxy"]
+  Edge -->|Serves dist/| Web["Web SPA Frontend<br/>React 19 + TS 5.7 + Vite 6.2 + Tailwind 4 + Leaflet 1.9"]
+  Web -->|REST /api/v1/* + JWT| Edge
+  Edge -->|HTTP /api/*| API["FastAPI REST API<br/>Python 3.11 + SQLAlchemy 2.0 + Alembic + RBAC"]
+  API -->|ACID SQL, FOR UPDATE, PostGIS GiST| PG[("PostgreSQL 16 + PostGIS 3.4<br/>16 tables, 3 triggers, 5 PL/pgSQL fn")]
+  API -->|Hermetic pytest & zero-config fallback| SQLite[("SQLite 3<br/>PRAGMA foreign_keys=ON + WAL")]
+  Web -->|HTTPS raster tiles| OSM["OpenStreetMap Tile Servers (External)"]
+  Web -.->|Post-v1.0 Roadmap: FR-405| PWA["PWA Service Worker + IndexedDB (Roadmap)"]
+  PWA -.->|Idempotency-Key Replay| API
+  API -.->|Post-v1.0 Roadmap| FutureExt["SMS Gateway / Road Hazard Feeds (Roadmap)"]
+
+  classDef actor fill:#08427b,color:#fff,stroke:#08427b
+  classDef app fill:#1d4ed8,color:#fff,stroke:#1e3a8a
+  classDef db fill:#15803d,color:#fff,stroke:#166534
+  classDef fallback fill:#0f766e,color:#fff,stroke:#115e59
+  classDef external fill:#475569,color:#fff,stroke:#334155
+  classDef roadmap fill:#fef3c7,color:#78350f,stroke:#d97706,stroke-dasharray:5 4
+  class Users actor
+  class Edge,Web,API app
+  class PG db
+  class SQLite fallback
+  class OSM external
+  class PWA,FutureExt roadmap

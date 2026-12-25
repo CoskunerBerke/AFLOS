@@ -1,34 +1,47 @@
 @startuml
-title PWA blackout and replay - SRS proposal, not existing API
-actor "Field Staff" as Staff
-participant "PWA Client" as PWA
-database "IndexedDB (on device)" as Local
-participant "Sync Adapter (proposed)" as Sync
-participant "API Gateway" as API
-database PostgreSQL as DB
-Staff -> PWA: Submit report / signed QR receipt while offline
-PWA -> Local: Store command + stable idempotency key
-Local --> PWA: Queued locally
-PWA --> Staff: Pending sync (NOT server-confirmed delivery)
-... connectivity restored ...
-loop Replay pending commands in order
-PWA -> Sync: Resume replay
-Sync -> Local: Get queued command
-Sync -> API: HTTPS operation + same Idempotency-Key
-API -> DB: Authenticate, validate and dedupe
-alt Successful commit or safe duplicate
-DB --> API: Stable receipt
-API --> Sync: 200/201 receipt
-Sync -> Local: Mark synced
-else Business conflict
-DB --> API: 409 conflict
-API --> Sync: Conflict + resolution reason
-Sync -> Local: Retain for manual resolution
+title Sequence 3 — Idempotent Replay, Handover Proof & Audit Immutability (Sprint 4 Implemented vs Post-v1.0 PWA Roadmap)
+actor "Reporter / Field Staff / Admin" as Actor
+participant "React 19 SPA\n(apiClient.ts)" as SPA
+participant "PWA IndexedDB Queue\n[Post-v1.0 Roadmap]" as PWA
+participant "FastAPI API\n(requests / dispatch / admin)" as API
+database "PostgreSQL 16\n(Triggers + ORM Guards)" as DB
+
+== A. Implemented: Server-Side Idempotent Replay (POST /api/v1/requests) ==
+Actor -> SPA: Submit emergency request over unstable connection
+SPA -> API: POST /api/v1/requests [Idempotency-Key: K1, Payload: P1]
+API -> DB: Check ux_idempotency_request(PUBLIC, POST, /api/v1/requests, K1)
+DB --> API: Miss -> INSERT aid_request + triage_score + audit_entry + idempotency_record (TTL 24h)
+API --> SPA: 201 AidRequestCreatedReceipt (network drops before receipt rendered)
+... Client retries identical request with same Idempotency-Key K1 ...
+SPA -> API: Retry POST /api/v1/requests [Idempotency-Key: K1, Payload: P1]
+API -> DB: Lookup IdempotencyRecord (expires_at > now)
+alt SHA-256(P1) == stored payload_hash
+  DB --> API: Cached JSONB result
+  API --> SPA: 201 AidRequestCreatedReceipt (zero duplicate rows!)
+else Different payload P2 reused with same key K1
+  API --> SPA: 409 IDEMPOTENCY_CONFLICT
 end
-end
-PWA --> Staff: Show canonical state only after server ack
-note over PWA,DB
-Offline sync endpoints and signed-QR proof format
-are SRS extensions and require a versioned contract.
+
+== B. Implemented: HandoverProof & Append-Only Audit Protection (REQ-FR-404) ==
+Actor -> SPA: Submit delivery confirmation with PLATE_CODE or SIGNED_QR proof_hash
+SPA -> API: PATCH /api/v1/missions/{id}/status (status=DELIVERED, proof_method, proof_hash)
+API -> DB: INSERT handover_proof (server_verified=true) + INSERT audit_entry
+DB --> API: 200 DispatchResponse
+note over DB
+  Any UPDATE/DELETE against audit_entry is blocked at BOTH layers:
+  1. SQLAlchemy ORM listener -> ImmutableAuditError (HTTP 409 IMMUTABLE_AUDIT)
+  2. PostgreSQL trigger trg_audit_entry_immutable -> ERRCODE 42501
+  Admin reads via GET /api/v1/admin/audit-logs (ADMIN-only, PII keys redacted, Cache-Control: no-store).
 end note
+
+== C. Implemented Frontend Fallback vs Post-v1.0 PWA IndexedDB Roadmap ==
+alt Implemented in Sprint 4 (apiClient.ts)
+  SPA -> API: GET /api/v1/health (1500ms timeout)
+  API --x SPA: Network unreachable / 5xx
+  SPA -> SPA: Switch UI transparently to local Demo Mode (mockSeedData)
+end
+opt Post-v1.0 Roadmap (SRS FR-405 — NOT Implemented in Sprint 4)
+  Actor -> PWA: Queue offline mutations in browser IndexedDB (Service Worker)
+  PWA -> API: Replay ordered commands on reconnect using Idempotency-Key
+end
 @enduml
