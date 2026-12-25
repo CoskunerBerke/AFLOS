@@ -93,7 +93,7 @@ AFLOS/
 ├── docs/
 │   ├── agile/                                            # Sprint 2 & Sprint 3 RACI matrices, ceremony notes, impediment logs
 │   ├── architecture/                                     # C4, UML, ERD, SQL schema, DB concurrency guide
-│   ├── quality/                                          # ISO 25010 NFR quality measures
+│   ├── quality/                                          # ISO 25010 NFR quality measures & SonarQube technical debt report
 │   ├── requirements/                                     # Proposal, Vision, Backlog, SRS, NFR, User Flows
 │   ├── scrum/                                            # Sprint 1 RACI & meeting minutes
 │   ├── submissions/                                      # Sprint 2 & Sprint 3 submission manifests
@@ -169,6 +169,7 @@ npm run build
 Static analysis settings for `backend/app` (Python) and `frontend/src` (TypeScript/React) are configured in [`sonar-project.properties`](sonar-project.properties).
 
 - **CI (SonarCloud):** The `sonarqube-scan` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) downloads `backend/coverage.xml` and `frontend/coverage/lcov.info` from the test jobs and runs `SonarSource/sonarqube-scan-action@v5` when the `SONAR_TOKEN` repository secret is set (skipped when unset).
+- **Results:** See the [Technical Debt & Code Quality Report](docs/quality/sonarqube_technical_debt_report.md).
 - **Local SonarQube (Docker):** Start a local SonarQube Community instance on port `9000`:
 
 ```bash
