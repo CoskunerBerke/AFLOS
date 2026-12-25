@@ -10,6 +10,7 @@
     "preview": "vite preview --port 3000",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "python -m pytest e2e -v",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
