@@ -94,46 +94,44 @@ def validate_state_transition(
         )
 
 
+def _guard_lifecycle_change(
+    target: AidRequest | Shipment,
+    attribute: str,
+    transitions: dict[str, frozenset[str]],
+) -> None:
+    """Validate a pending change of ``target.attribute`` against ``transitions``."""
+    history = inspect(target).attrs[attribute].history
+    if history.has_changes() and history.deleted:
+        validate_state_transition(
+            type(target).__name__,
+            history.deleted[0],
+            getattr(target, attribute),
+            transitions,
+        )
+
+
 @event.listens_for(AuditEntry, "before_update")
-def _prevent_audit_update(mapper: Any, connection: Any, target: AuditEntry) -> None:
+def _prevent_audit_update(_mapper: Any, _connection: Any, target: AuditEntry) -> None:
     raise ImmutableAuditError(
         f"AuditEntry {target.id} is append-only and cannot be updated (REQ-FR-404)."
     )
 
 
 @event.listens_for(AuditEntry, "before_delete")
-def _prevent_audit_delete(mapper: Any, connection: Any, target: AuditEntry) -> None:
+def _prevent_audit_delete(_mapper: Any, _connection: Any, target: AuditEntry) -> None:
     raise ImmutableAuditError(
         f"AuditEntry {target.id} is append-only and cannot be deleted (REQ-FR-404)."
     )
 
 
 @event.listens_for(AidRequest, "before_update")
-def _guard_aid_request_state(
-    mapper: Any, connection: Any, target: AidRequest
-) -> None:
-    history = inspect(target).attrs.lifecycle_state.history
-    if history.has_changes() and history.deleted:
-        previous_state = history.deleted[0]
-        validate_state_transition(
-            "AidRequest",
-            previous_state,
-            target.lifecycle_state,
-            AID_REQUEST_TRANSITIONS,
-        )
+def _guard_aid_request_state(_mapper: Any, _connection: Any, target: AidRequest) -> None:
+    _guard_lifecycle_change(target, "lifecycle_state", AID_REQUEST_TRANSITIONS)
 
 
 @event.listens_for(Shipment, "before_update")
-def _guard_shipment_state(mapper: Any, connection: Any, target: Shipment) -> None:
-    history = inspect(target).attrs.status.history
-    if history.has_changes() and history.deleted:
-        previous_status = history.deleted[0]
-        validate_state_transition(
-            "Shipment",
-            previous_status,
-            target.status,
-            SHIPMENT_TRANSITIONS,
-        )
+def _guard_shipment_state(_mapper: Any, _connection: Any, target: Shipment) -> None:
+    _guard_lifecycle_change(target, "status", SHIPMENT_TRANSITIONS)
 
 
 def register_integrity_listeners(engine: Engine) -> None:
@@ -142,20 +140,21 @@ def register_integrity_listeners(engine: Engine) -> None:
     For SQLite engines, enables ``PRAGMA foreign_keys=ON`` and sets
     ``PRAGMA busy_timeout=5000`` on every new DBAPI connection so that
     foreign key constraints and concurrent write contention behave safely.
+    File-backed SQLite databases also get WAL mode, which improves
+    multi-threaded concurrency in integration tests.
     """
     if engine.dialect.name != "sqlite":
         return
+
+    pragmas = ["PRAGMA foreign_keys=ON", "PRAGMA busy_timeout=5000"]
+    if engine.url.database not in (None, "", ":memory:"):
+        pragmas.append("PRAGMA journal_mode=WAL")
 
     @event.listens_for(engine, "connect")
     def _configure_sqlite_connection(dbapi_connection: Any, _: Any) -> None:
         cursor = dbapi_connection.cursor()
         try:
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.execute("PRAGMA busy_timeout=5000")
-            # Enable WAL mode for file-backed SQLite databases to improve
-            # multi-threaded concurrency in integration tests.
-            db_name = engine.url.database or ""
-            if db_name and db_name != ":memory:":
-                cursor.execute("PRAGMA journal_mode=WAL")
+            for pragma in pragmas:
+                cursor.execute(pragma)
         finally:
             cursor.close()

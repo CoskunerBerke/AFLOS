@@ -1,27 +1,61 @@
 @startuml
-title Dispatch - atomic booking vs proposed physical warehouse stock
-actor Coordinator
-actor Carrier
-participant "Web UI" as UI
-participant "Booking API" as API
-participant "Dispatch Service" as Dispatch
-database PostgreSQL as DB
-participant "Warehouse Ledger (SRS proposed)" as WH
-Coordinator -> UI: Select standby vehicle, zone and time slot
-UI -> API: POST /standby-fleet/{standbyId}/assign (COORDINATOR)
-API -> Dispatch: Validate role, quota, plate, need deficit
-Dispatch -> DB: SELECT FOR UPDATE slot and need lines
-Dispatch -> DB: Create CONFIRMED shipment + reservations atomically
-DB --> Dispatch: Commit / rollback all on 409
-opt SRS physical warehouse extension
-Dispatch -> WH: Reserve physical stock by batch
-WH --> Dispatch: Reservation recorded, on_hand unchanged
+title Sequence 2 — Coordinator Dispatch, Concurrency Locks & Mission Settlement (Implemented US-04, US-05, US-10)
+actor "Coordinator" as Coord
+actor "Carrier / Field Staff" as Carrier
+participant "React 19 SPA" as SPA
+participant "FastAPI Routers\n(dispatch.py / warehouses.py)" as API
+participant "DispatchService &\nWarehouseCapacityService" as Svc
+participant "DB Lock Layer\n(db/locks.py)" as Locks
+database "PostgreSQL 16 + PostGIS" as DB
+
+== 1. Atomic Dispatch Creation (US-04) ==
+Coord -> SPA: Select vehicle, carrier, zone, time slot, source warehouse & items
+SPA -> API: POST /api/v1/dispatch (Bearer JWT: COORDINATOR | ADMIN)
+API -> Svc: DispatchService.create_dispatch(payload, actor)
+Svc -> DB: Validate Vehicle, Carrier role, ACTIVE AidZone, TimeSlot & AidRequest FSM
+Svc -> Locks: TimeSlotLockService.book_vehicle_slot(slot_id, 1)
+Locks -> DB: SELECT ... FOR UPDATE + conditional UPDATE\n(version CAS & assigned_vehicles + 1 <= max_vehicles)
+Svc -> DB: INSERT shipment (status='ASSIGNED')
+loop For each DispatchItemInput
+  Svc -> Locks: AidNeedLockService.reserve_need(aid_need_id, qty)
+  Locks -> DB: FOR UPDATE + CAS (reserved + delivered + qty <= required)
+  Svc -> DB: INSERT shipment_item
+  opt stock_item_id provided
+    Svc -> Locks: StockReservationLockService.reserve_stock(stock_item_id, qty)
+    Locks -> DB: FOR UPDATE + CAS (reserved + qty <= on_hand)\n+ INSERT stock_reservation (ACTIVE) + AuditEntry
+  end
 end
-Dispatch --> API: 201 BookingReceipt
-API --> UI: CONFIRMED shipment
-Coordinator -> WH: Authorize physical pick and loading
-WH -> DB: Atomically decrement on_hand and consume stock reserve
-Carrier -> UI: Confirm loaded vehicle departure
-UI -> API: PATCH /shipments/{shipmentId}/status (CARRIER)
-API -> DB: Transition CONFIRMED -> IN_TRANSIT + audit
+opt aid_request_id provided
+  Svc -> DB: UPDATE aid_request SET lifecycle_state='DISPATCHED' (FSM Guard)
+end
+Svc -> DB: INSERT audit_entry (DISPATCH_CREATED) + COMMIT (rollback all on 409)
+DB --> Svc: Committed Shipment
+Svc --> API: 201 DispatchResponse
+API --> SPA: Confirmed dispatch order
+
+== 2. Atomic Warehouse m3 Capacity Control (US-10) ==
+Coord -> SPA: Reserve / release / transfer warehouse m3 volume
+SPA -> API: POST /api/v1/warehouses/{id}/capacity/reserve (or /transfer)
+API -> Svc: WarehouseCapacityService.reserve_capacity / transfer_capacity
+Svc -> Locks: WarehouseCapacityLockService (ascending UUID lock order for transfers)
+Locks -> DB: SELECT ... FOR UPDATE + CAS (used + delta <= max_capacity_m3)\n+ INSERT audit_entry (CAPACITY_RESERVED) + COMMIT
+DB --> API: 200 CapacityMutationResponse (or 409 CAPACITY_EXCEEDED)
+
+== 3. Mission Status Transition & Delivery Settlement (US-05) ==
+Carrier -> SPA: Update mission status (CONFIRMED -> IN_TRANSIT/EN_ROUTE -> DELIVERED)
+SPA -> API: PATCH /api/v1/missions/{id}/status (CARRIER ownership checked)
+API -> Svc: DispatchService.update_mission_status(mission_id, payload, actor)
+Svc -> Svc: validate_state_transition (SHIPMENT_TRANSITIONS + PG trigger)
+alt status == DELIVERED
+  Svc -> Locks: StockReservationLockService.consume_reservation (on_hand -= qty, reserved -= qty)
+  Svc -> Locks: AidNeedLockService.confirm_delivery (reserved -= pledged, delivered += actual)
+  opt proof_method & proof_hash supplied
+    Svc -> DB: INSERT handover_proof (PLATE_CODE | SIGNED_QR, server_verified=true)
+  end
+else status IN (CANCELLED, NO_SHOW)
+  Svc -> Locks: TimeSlotLockService.release_vehicle_slot + StockReservationLockService.release_reservation
+end
+Svc -> DB: INSERT audit_entry (SHIPMENT_STATUS_UPDATED) + COMMIT
+DB --> API: 200 DispatchResponse
+API --> SPA: Updated mission state
 @enduml

@@ -1,21 +1,57 @@
 @startuml
-title Aid Request lifecycle (SRS workflow projection)
-state Pending
-state Verified
-state Dispatched
-state Delivered
-state Archived
-state Rejected
-[*] --> Pending
-Pending --> Verified : Coordinator verifies / review_status=VERIFIED
-Pending --> Rejected : Reject / review_status=REJECTED
-Verified --> Dispatched : Related shipment IN_TRANSIT
-Dispatched --> Delivered : Server accepts required handovers
-Delivered --> Archived : Close case with audit entry
-Archived --> [*]
-Rejected --> [*]
-note bottom of Dispatched
-AidRequest lifecycle is proposed, distinct from Shipment.status.
-Local offline scan never triggers canonical Delivered before sync.
+title AFLOS — Implemented Dual State Machines (backend/app/db/integrity.py & integrity.sql)
+
+state "AidRequest Lifecycle FSM (6 States — trg_aid_request_state_guard)" as AR_FSM {
+  state PENDING
+  state VERIFIED
+  state DISPATCHED
+  state DELIVERED
+  state REJECTED
+  state ARCHIVED
+
+  [*] --> PENDING : POST /api/v1/requests
+  PENDING --> VERIFIED : PATCH /{id}/review (VERIFIED)
+  PENDING --> REJECTED : PATCH /{id}/review (REJECTED)
+  VERIFIED --> DISPATCHED : POST /api/v1/dispatch (aid_request_id)
+  VERIFIED --> REJECTED : Coordinator rejects
+  VERIFIED --> ARCHIVED : Coordinator closes
+  DISPATCHED --> DELIVERED : Fulfillment confirmed
+  DISPATCHED --> VERIFIED : Re-queued / dispatch reverted
+  DELIVERED --> ARCHIVED : Case closed + AuditEntry
+  REJECTED --> ARCHIVED : Case archived
+  ARCHIVED --> [*]
+}
+
+state "Shipment / DispatchOrder FSM (7 States — trg_shipment_status_guard)" as SH_FSM {
+  state ASSIGNED
+  state CONFIRMED
+  state IN_TRANSIT
+  state EN_ROUTE
+  state DELIVERED as SH_DELIVERED
+  state CANCELLED
+  state NO_SHOW
+
+  [*] --> ASSIGNED : POST /api/v1/dispatch
+  ASSIGNED --> CONFIRMED : Carrier acknowledges
+  ASSIGNED --> IN_TRANSIT : Direct departure
+  ASSIGNED --> EN_ROUTE : Direct departure (alias)
+  ASSIGNED --> CANCELLED : Cancelled (releases slot & stock)
+  CONFIRMED --> IN_TRANSIT : Departed hub
+  CONFIRMED --> EN_ROUTE : Departed hub (alias)
+  CONFIRMED --> CANCELLED : Cancelled (releases slot & stock)
+  CONFIRMED --> NO_SHOW : Carrier no-show (releases slot & stock)
+  IN_TRANSIT --> SH_DELIVERED : Handover settled + consumes stock
+  IN_TRANSIT --> CANCELLED : Aborted (releases slot & stock)
+  EN_ROUTE --> SH_DELIVERED : Handover settled + consumes stock
+  EN_ROUTE --> CANCELLED : Aborted (releases slot & stock)
+  SH_DELIVERED --> [*]
+  CANCELLED --> [*]
+  NO_SHOW --> [*]
+}
+
+note bottom of AR_FSM
+  Enforced identically by SQLAlchemy before_update ORM listeners
+  (InvalidStateTransitionError -> HTTP 400/409) and PostgreSQL
+  BEFORE UPDATE triggers (ERRCODE 23514).
 end note
 @enduml
