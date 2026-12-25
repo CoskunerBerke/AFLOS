@@ -1,21 +1,62 @@
-digraph state {
-	bgcolor=white fontname=Helvetica nodesep=.5 pad=.25 rankdir=LR ranksep=.9 splines=polyline
-	node [color="#2563EB" fillcolor="#EFF6FF" fontname=Helvetica fontsize=13 margin=".17,.12" shape=box style="rounded,filled"]
-	edge [arrowsize=.8 color="#475569" fontname=Helvetica fontsize=11]
-	start [label="" color=black fillcolor=black height=.16 shape=circle style=filled width=.16]
-	Pending [label=Pending]
-	Verified [label=Verified]
-	Dispatched [label=Dispatched]
-	Delivered [label=Delivered]
-	Archived [label=Archived]
-	Rejected [label=Rejected color="#B91C1C" fillcolor="#FEF2F2"]
-	end [label="" color=black fillcolor=black height=.25 shape=doublecircle style=filled width=.25]
-	start -> Pending
-	Pending -> Verified [label="approve / review_status=VERIFIED"]
-	Pending -> Rejected [label=reject]
-	Verified -> Dispatched [label="accepted shipment goes IN_TRANSIT"]
-	Dispatched -> Delivered [label="all required handovers accepted"]
-	Delivered -> Archived [label="coordinator closes case"]
-	Archived -> end
-	Rejected -> end
+digraph state_machines {
+	bgcolor=white fontname=Helvetica nodesep=.45 pad=.30 rankdir=LR ranksep=.80 splines=polyline
+	node [color="#1D4ED8" fillcolor="#EFF6FF" fontname=Helvetica fontsize=12 margin=".16,.11" shape=box style="rounded,filled"]
+	edge [arrowsize=.75 color="#475569" fontname=Helvetica fontsize=10]
+	label="AFLOS | Implemented Finite State Machines (AidRequest 6-State & Shipment 7-State)" labelloc=t fontsize=17 fontcolor="#0F172A"
+
+	subgraph cluster_aid_request {
+		label="1. AidRequest.lifecycle_state (6 States — AID_REQUEST_TRANSITIONS / trg_aid_request_state_guard)"
+		style=rounded color="#3B82F6" bgcolor="#F8FAFC" fontcolor="#1E3A8A" fontsize=13
+		ar_start [label="" color="#0F172A" fillcolor="#0F172A" height=.18 shape=circle style=filled width=.18]
+		AR_PENDING [label="PENDING"]
+		AR_VERIFIED [label="VERIFIED"]
+		AR_DISPATCHED [label="DISPATCHED"]
+		AR_DELIVERED [label="DELIVERED" color="#15803D" fillcolor="#F0FDF4"]
+		AR_REJECTED [label="REJECTED" color="#B91C1C" fillcolor="#FEF2F2"]
+		AR_ARCHIVED [label="ARCHIVED" color="#475569" fillcolor="#F1F5F9"]
+		ar_end [label="" color="#0F172A" fillcolor="#0F172A" height=.24 shape=doublecircle style=filled width=.24]
+
+		ar_start -> AR_PENDING [label="POST /requests"]
+		AR_PENDING -> AR_VERIFIED [label="review=VERIFIED"]
+		AR_PENDING -> AR_REJECTED [label="review=REJECTED"]
+		AR_VERIFIED -> AR_DISPATCHED [label="POST /dispatch"]
+		AR_VERIFIED -> AR_REJECTED [label="reject"]
+		AR_VERIFIED -> AR_ARCHIVED [label="archive"]
+		AR_DISPATCHED -> AR_DELIVERED [label="delivered"]
+		AR_DISPATCHED -> AR_VERIFIED [label="re-queue / revert" style=dashed]
+		AR_DELIVERED -> AR_ARCHIVED [label="close case"]
+		AR_REJECTED -> AR_ARCHIVED [label="archive"]
+		AR_ARCHIVED -> ar_end
+	}
+
+	subgraph cluster_shipment {
+		label="2. Shipment.status (7 States — SHIPMENT_TRANSITIONS / trg_shipment_status_guard)"
+		style=rounded color="#0F766E" bgcolor="#F8FAFC" fontcolor="#115E59" fontsize=13
+		sh_start [label="" color="#0F172A" fillcolor="#0F172A" height=.18 shape=circle style=filled width=.18]
+		SH_ASSIGNED [label="ASSIGNED"]
+		SH_CONFIRMED [label="CONFIRMED"]
+		SH_IN_TRANSIT [label="IN_TRANSIT"]
+		SH_EN_ROUTE [label="EN_ROUTE"]
+		SH_DELIVERED [label="DELIVERED" color="#15803D" fillcolor="#F0FDF4"]
+		SH_CANCELLED [label="CANCELLED" color="#B91C1C" fillcolor="#FEF2F2"]
+		SH_NO_SHOW [label="NO_SHOW" color="#B45309" fillcolor="#FFFBEB"]
+		sh_end [label="" color="#0F172A" fillcolor="#0F172A" height=.24 shape=doublecircle style=filled width=.24]
+
+		sh_start -> SH_ASSIGNED [label="POST /dispatch"]
+		SH_ASSIGNED -> SH_CONFIRMED
+		SH_ASSIGNED -> SH_IN_TRANSIT
+		SH_ASSIGNED -> SH_EN_ROUTE
+		SH_ASSIGNED -> SH_CANCELLED [label="release slot+stock"]
+		SH_CONFIRMED -> SH_IN_TRANSIT
+		SH_CONFIRMED -> SH_EN_ROUTE
+		SH_CONFIRMED -> SH_CANCELLED [label="release slot+stock"]
+		SH_CONFIRMED -> SH_NO_SHOW [label="release slot+stock"]
+		SH_IN_TRANSIT -> SH_DELIVERED [label="consume stock + HandoverProof"]
+		SH_IN_TRANSIT -> SH_CANCELLED [label="release slot+stock"]
+		SH_EN_ROUTE -> SH_DELIVERED [label="consume stock + HandoverProof"]
+		SH_EN_ROUTE -> SH_CANCELLED [label="release slot+stock"]
+		SH_DELIVERED -> sh_end
+		SH_CANCELLED -> sh_end
+		SH_NO_SHOW -> sh_end
+	}
 }
