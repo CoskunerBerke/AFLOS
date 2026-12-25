@@ -162,14 +162,19 @@ cd ../frontend
 npm run lint
 npm run test
 npm run build
+
+# Playwright browser E2E suite (requires backend + frontend/e2e requirements & chromium)
+pip install -r e2e/requirements.txt
+python -m playwright install chromium
+npm run test:e2e
 ```
 
 ### SonarQube Static Analysis
 
 Static analysis settings for `backend/app` (Python) and `frontend/src` (TypeScript/React) are configured in [`sonar-project.properties`](sonar-project.properties).
 
-- **CI (SonarCloud):** The `sonarqube-scan` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) downloads `backend/coverage.xml` and `frontend/coverage/lcov.info` from the test jobs and runs `SonarSource/sonarqube-scan-action@v5` when the `SONAR_TOKEN` repository secret is set (skipped when unset).
-- **Results:** See the [Technical Debt & Code Quality Report](docs/quality/sonarqube_technical_debt_report.md).
+- **CI (SonarCloud):** The `sonarqube-scan` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) downloads `backend/coverage.xml` and `frontend/coverage/lcov.info` from the test jobs and runs `SonarSource/sonarqube-scan-action@v9` when the `SONAR_TOKEN` repository secret is set (skipped when unset).
+- **Dashboard & Results:** [SonarCloud Dashboard (`main`)](https://sonarcloud.io/summary/overall?id=CoskunerBerke_AFLOS&branch=main) and [Technical Debt & Code Quality Report](docs/quality/sonarqube_technical_debt_report.md).
 - **Local SonarQube (Docker):** Start a local SonarQube Community instance on port `9000`:
 
 ```bash
