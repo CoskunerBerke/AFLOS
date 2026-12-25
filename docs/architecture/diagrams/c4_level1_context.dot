@@ -1,25 +1,47 @@
 digraph G {
-graph [bgcolor="white", pad="0.22", nodesep="0.37", ranksep="0.88", fontname="Arial", fontsize=20, fontcolor="#132638", splines=polyline, outputorder=edgesfirst];
-node [shape=box, style="filled,rounded", color="#1f4d72", penwidth=1.2, fontname="Arial", fontsize=11, fontcolor="white", margin="0.22,0.16"];
-edge [fontname="Arial", fontsize=9, color="#60758b", fontcolor="#344b61", arrowsize=0.65, penwidth=1.12];
-graph [rankdir=LR, label="AFLOS | C4 Level 1 - System Context (Sprint 2 SRS review)", labelloc=t];
-subgraph cluster_people { label="People"; style="rounded,dashed"; color="#bfccd8"; bgcolor="#f4f7fa";
- citizen [label="Citizen / Need Reporter\n[Person]", fillcolor="#08427b"];
- carrier [label="Carrier / Driver\n[Person]", fillcolor="#08427b"];
- staff [label="Field / Warehouse Staff\n[Person]", fillcolor="#08427b"];
- coord [label="Crisis Coordinator\n[Person]", fillcolor="#08427b"];
- admin [label="System Admin\n[Person]", fillcolor="#08427b"];
+graph [bgcolor="white", pad="0.25", nodesep="0.35", ranksep="0.90", fontname="Arial", fontsize=19, fontcolor="#0f172a", splines=polyline, outputorder=edgesfirst];
+node [shape=box, style="filled,rounded", color="#1e3a8a", penwidth=1.3, fontname="Arial", fontsize=11, fontcolor="white", margin="0.22,0.14"];
+edge [fontname="Arial", fontsize=9, color="#475569", fontcolor="#334155", arrowsize=0.7, penwidth=1.2];
+graph [rankdir=LR, label="AFLOS | C4 Level 1 — System Context (Sprint 4 Final Implemented Architecture)", labelloc=t];
+
+subgraph cluster_people {
+  label="6 RBAC Actors (entities.USER_ROLES)";
+  style="rounded,dashed"; color="#94a3b8"; bgcolor="#f8fafc";
+  reporter [label="Citizen / Reporter\n[REPORTER]\nAid intake & AFLOS-TRK-* tracking", fillcolor="#08427b"];
+  carrier [label="Carrier / Driver\n[CARRIER]\nOwn missions & delivery updates", fillcolor="#08427b"];
+  field [label="Field Staff\n[FIELD_STAFF]\nField intake & handover verification", fillcolor="#08427b"];
+  whstaff [label="Warehouse Staff\n[WAREHOUSE_STAFF]\nm3 capacity reserve/release/transfer", fillcolor="#08427b"];
+  coord [label="Crisis Coordinator\n[COORDINATOR]\nTriage review, dispatch & fleet/slots", fillcolor="#08427b"];
+  admin [label="System Administrator\n[ADMIN]\nRedacted append-only audit oversight", fillcolor="#08427b"];
 }
-aflos [label="AFLOS\n[Software System]\nAid requests, warehouse stock, dispatch, handover and crisis dashboard", fillcolor="#1168bd", fontsize=14, margin="0.33,0.23"];
-map [label="OpenStreetMap / Map Tiles\n[External Software System]", fillcolor="#767d87"];
-sms [label="Cellular SMS Gateway\n[External System: SRS target]", fillcolor="#fff1cf", color="#b78e24", fontcolor="#493f28", style="filled,dashed,rounded"];
-roads [label="Road Status / Alert Feeds\n[External: SRS target, integration TBD]", fillcolor="#fff1cf", color="#b78e24", fontcolor="#493f28", style="filled,dashed,rounded"];
-citizen -> aflos [label="Report needs / view map"];
-carrier -> aflos [label="Book / carry shipments"];
-staff -> aflos [label="Receive stock / verify handover"];
-coord -> aflos [label="Operate zones / manage dispatch"];
-admin -> aflos [label="Roles / audit oversight"];
-aflos -> map [label="Render maps / tiles"];
-aflos -> sms [style=dashed, color="#b78e24", label="SMS intake/alerts (SRS only)"];
-aflos -> roads [style=dashed, color="#b78e24", label="Route hazards (SRS only)"];
+
+aflos [label="AFLOS\n[Implemented Software System — v1.0.0 Ready]\nReact 19/Leaflet SPA + FastAPI Python 3.11 API\n+ PostgreSQL 16 / PostGIS 3.4 (16 tables, 22 domain + /health = 23 /api/v1)", fillcolor="#1168bd", fontsize=13, margin="0.30,0.22"];
+
+subgraph cluster_ext_impl {
+  label="Implemented External Systems & Operations";
+  style="rounded"; color="#94a3b8"; bgcolor="#f1f5f9";
+  osm [label="OpenStreetMap Tile Servers\n[External System]\nWGS-84 map tiles for Leaflet 1.9", fillcolor="#475569", color="#334155"];
+  cicd [label="GitHub Actions & SonarQube\n[CI/CD & Quality Gate]\n5-job pipeline, coverage, Alembic/PostGIS checks", fillcolor="#475569", color="#334155"];
+  deploy [label="Docker Compose / Render / Vercel\n[Deployment Targets]\nPostGIS 16-3.4 + NGINX + FastAPI", fillcolor="#475569", color="#334155"];
+}
+
+subgraph cluster_ext_roadmap {
+  label="Post-MVP Roadmap (Not Implemented)";
+  style="rounded,dashed"; color="#d97706"; bgcolor="#fffbeb";
+  sms [label="Cellular SMS Gateway\n[Roadmap: SRS FR-105]", fillcolor="#fef3c7", color="#d97706", fontcolor="#78350f", style="filled,dashed,rounded"];
+  roads [label="Road Hazard / Telemetry Feeds\n[Roadmap: SRS FR-303/305/402]", fillcolor="#fef3c7", color="#d97706", fontcolor="#78350f", style="filled,dashed,rounded"];
+}
+
+reporter -> aflos [label="POST /requests, GET /track, GIS map"];
+carrier -> aflos [label="GET /dispatch, PATCH /missions/{id}/status"];
+field -> aflos [label="Aid intake & handover proof"];
+whstaff -> aflos [label="POST /warehouses/*/capacity/*"];
+coord -> aflos [label="Review triage, POST /dispatch, manage slots"];
+admin -> aflos [label="GET /admin/audit-logs & governance"];
+
+aflos -> osm [label="HTTPS raster tiles"];
+cicd -> aflos [label="Test, lint, SonarQube & docker-check"];
+deploy -> aflos [label="Hosts SPA, API & PostGIS"];
+aflos -> sms [style=dashed, color="#d97706", label="SMS fallback (Roadmap)"];
+aflos -> roads [style=dashed, color="#d97706", label="Hazard routing (Roadmap)"];
 }
