@@ -1,9 +1,9 @@
 {
   "name": "aflos-frontend",
   "private": true,
-  "version": "0.3.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "AFLOS — Disaster Logistics & Aid Coordination System MVP Web Frontend (Issue #48)",
+  "description": "AFLOS — Disaster Logistics & Aid Coordination System Web Frontend",
   "scripts": {
     "dev": "vite --port 3000",
     "build": "tsc -b && vite build",

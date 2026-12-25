@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../services/apiClient';
-import { DEMO_PASSWORD, SEEDED_TIME_SLOTS, SEEDED_VEHICLES, SEEDED_ZONES } from '../data/mockSeedData';
+import {
+  DEMO_PASSWORD,
+  SEEDED_TIME_SLOTS,
+  SEEDED_VEHICLES,
+  SEEDED_WAREHOUSES,
+  SEEDED_ZONES,
+} from '../data/mockSeedData';
 
-describe('AflosApiClient end-to-end MVP flows (US-01..US-05, US-10)', () => {
+describe('AflosApiClient end-to-end Sprint 3 & Sprint 4 flows', () => {
   beforeEach(() => {
-    // Force offline demo fallback cleanly so tests never depend on a live local server
     vi.stubGlobal(
       'fetch',
       vi.fn().mockRejectedValue(new TypeError('Network offline in test environment'))
@@ -26,7 +31,49 @@ describe('AflosApiClient end-to-end MVP flows (US-01..US-05, US-10)', () => {
     ).rejects.toThrow();
   });
 
-  it('submits a citizen aid request (US-01), generates tracking code, and supports lookup', async () => {
+  it('registers a citizen with valid T.C. Kimlik No and blocks invalid TC or duplicate email', async () => {
+    await expect(
+      apiClient.registerCitizen({
+        full_name: 'Hatalı Vatandaş',
+        tc_kimlik_no: '10000000147',
+        phone: '+905551112233',
+        email: 'badtc@aflos.org',
+        password: 'password123',
+      })
+    ).rejects.toThrow();
+
+    await expect(
+      apiClient.registerCitizen({
+        full_name: 'Kısa Parola',
+        tc_kimlik_no: '10000000146',
+        phone: '+905551112233',
+        email: 'shortpw@aflos.org',
+        password: '123',
+      })
+    ).rejects.toThrow();
+
+    const registered = await apiClient.registerCitizen({
+      full_name: 'Yeni Vatandaş',
+      tc_kimlik_no: '10000000146',
+      phone: '+905551112233',
+      email: 'yeni.vatandas@aflos.org',
+      password: 'password123',
+    });
+    expect(registered.user.role).toBe('REPORTER');
+    expect(registered.user.email).toBe('yeni.vatandas@aflos.org');
+
+    await expect(
+      apiClient.registerCitizen({
+        full_name: 'Aynı Eposta',
+        tc_kimlik_no: '10000000146',
+        phone: '+905551112233',
+        email: 'yeni.vatandas@aflos.org',
+        password: 'password123',
+      })
+    ).rejects.toThrow();
+  });
+
+  it('submits a citizen aid request, generates tracking code, and supports lookup', async () => {
     const receipt = await apiClient.submitAidRequest({
       category: 'MEDICAL',
       latitude: 36.2501,
@@ -63,10 +110,9 @@ describe('AflosApiClient end-to-end MVP flows (US-01..US-05, US-10)', () => {
     expect(dup.duplicate_cluster!.distance_meters).toBeLessThanOrEqual(50);
   });
 
-  it('returns triage-ordered requests and supports coordinator review + dispatch + delivery (US-02, US-04, US-05)', async () => {
+  it('returns triage-ordered requests and supports coordinator review + dispatch + delivery', async () => {
     const list = await apiClient.listAidRequests();
     expect(list.items.length).toBeGreaterThan(0);
-    // Verify descending triage priority sort
     for (let i = 1; i < list.items.length; i += 1) {
       expect(list.items[i - 1].triage!.priority_score).toBeGreaterThanOrEqual(
         list.items[i].triage!.priority_score
@@ -97,7 +143,7 @@ describe('AflosApiClient end-to-end MVP flows (US-01..US-05, US-10)', () => {
     expect(delivered.proof_hash).toBe('31KAA84-OK');
   });
 
-  it('builds Leaflet GeoJSON layers with filters and returns warehouses (US-03, US-10)', async () => {
+  it('builds Leaflet GeoJSON layers with filters and returns warehouses, vehicles, time-slots & inventory alerts', async () => {
     const geo = await apiClient.getMapLayers({
       layers: 'requests,warehouses,zones',
       min_priority: 75,
@@ -111,5 +157,102 @@ describe('AflosApiClient end-to-end MVP flows (US-01..US-05, US-10)', () => {
     const whs = await apiClient.listWarehouses();
     expect(whs.total).toBe(5);
     expect(whs.items[0].occupancy_percent).toBeGreaterThan(0);
+
+    const vehicles = await apiClient.listVehicles();
+    expect(vehicles.total).toBe(SEEDED_VEHICLES.length);
+    expect(vehicles.items[0].is_available).toBe(true);
+
+    const slots = await apiClient.listTimeSlots({
+      zone_id: SEEDED_ZONES[0].id,
+      available_only: true,
+    });
+    expect(slots.total).toBeGreaterThan(0);
+    expect(slots.items.every((s) => s.zone_id === SEEDED_ZONES[0].id && s.has_capacity)).toBe(true);
+
+    const alerts = await apiClient.listInventoryAlerts();
+    expect(alerts.total).toBeGreaterThan(0);
+    expect(alerts.threshold_percent).toBe(20);
+  });
+
+  it('reserves and releases warehouse capacity with overflow protection and RBAC', async () => {
+    await apiClient.login({ email: 'warehouse.hatay@aflos.org', password: DEMO_PASSWORD });
+    const wh = SEEDED_WAREHOUSES[0];
+
+    const reserved = await apiClient.reserveWarehouseCapacity(wh.id, {
+      volume_m3: 25,
+      reason: 'Acil Yardım Tırı Kabulü',
+    });
+    expect(reserved.status).toBe('APPROVED');
+    expect(reserved.warehouse.used_capacity_m3).toBe(wh.used_capacity_m3 + 25);
+
+    // Overflow must be rejected
+    await expect(
+      apiClient.reserveWarehouseCapacity(wh.id, {
+        volume_m3: 9999,
+        reason: 'Kapasite Aşımı Testi',
+      })
+    ).rejects.toThrow();
+
+    const released = await apiClient.releaseWarehouseCapacity(wh.id, {
+      volume_m3: 10,
+      reason: 'Sevkiyat Çıkışı',
+    });
+    expect(released.warehouse.used_capacity_m3).toBe(wh.used_capacity_m3 + 15);
+
+    // Unauthorized role must be rejected
+    await apiClient.login({ email: 'reporter1@aflos.org', password: DEMO_PASSWORD });
+    await expect(
+      apiClient.reserveWarehouseCapacity(wh.id, { volume_m3: 5, reason: 'Yetkisiz' })
+    ).rejects.toThrow();
+  });
+
+  it('lists paginated, filtered audit logs for ADMIN and blocks non-ADMIN roles', async () => {
+    await apiClient.login({ email: 'coordinator@aflos.org', password: DEMO_PASSWORD });
+    await expect(apiClient.listAuditLogs()).rejects.toThrow();
+
+    await apiClient.login({ email: 'admin@aflos.org', password: DEMO_PASSWORD });
+    const allLogs = await apiClient.listAuditLogs({ page: 1, page_size: 2, sort_order: 'desc' });
+    expect(allLogs.items.length).toBe(2);
+    expect(allLogs.total).toBeGreaterThanOrEqual(5);
+    expect(allLogs.has_more).toBe(true);
+
+    const filtered = await apiClient.listAuditLogs({
+      entity_type: 'Warehouse',
+      action: 'CAPACITY_RESERVED',
+    });
+    expect(filtered.items.length).toBeGreaterThanOrEqual(1);
+    expect(filtered.items.every((e) => e.entity_type === 'Warehouse')).toBe(true);
+  });
+
+  it('handles live HTTP responses and structured FastAPI errors cleanly', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ items: [], total: 0 }),
+      })
+    );
+    const liveVehicles = await apiClient.listVehicles();
+    expect(liveVehicles.total).toBe(0);
+    expect(apiClient.getMode()).toBe('live');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          error: { code: 'CAPACITY_EXCEEDED', message: 'Depo kapasitesi aşıldı' },
+        }),
+      })
+    );
+    await expect(
+      apiClient.reserveWarehouseCapacity(SEEDED_WAREHOUSES[0].id, {
+        volume_m3: 5000,
+        reason: 'Overflow',
+      })
+    ).rejects.toThrow('Depo kapasitesi aşıldı');
   });
 });

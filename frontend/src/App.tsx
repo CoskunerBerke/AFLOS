@@ -4,6 +4,9 @@ import type {
   ActiveTab,
   AidRequestDetailOut,
   DispatchResponse,
+  InventoryAlertItem,
+  TimeSlotResponse,
+  VehicleResponse,
   WarehouseCapacityResponse,
 } from './types/api';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -19,6 +22,7 @@ import { CitizenRequestForm } from './components/CitizenRequestForm';
 import { CoordinatorPanel } from './components/CoordinatorPanel';
 import { CarrierMissionPanel } from './components/CarrierMissionPanel';
 import { WarehouseSummary } from './components/WarehouseSummary';
+import { AuditLogPanel } from './components/AuditLogPanel';
 
 const AflosShell: React.FC = () => {
   const { user } = useAuth();
@@ -30,28 +34,49 @@ const AflosShell: React.FC = () => {
   const [requests, setRequests] = useState<AidRequestDetailOut[]>([]);
   const [dispatches, setDispatches] = useState<DispatchResponse[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseCapacityResponse[]>([]);
+  const [vehicles, setVehicles] = useState<VehicleResponse[]>([]);
+  const [timeSlots, setTimeSlots] = useState<TimeSlotResponse[]>([]);
+  const [inventoryAlerts, setInventoryAlerts] = useState<InventoryAlertItem[]>([]);
 
   const loadAllOperationalData = useCallback(async () => {
     if (!user) {
       setRequests([]);
       setDispatches([]);
       setWarehouses([]);
+      setVehicles([]);
+      setTimeSlots([]);
+      setInventoryAlerts([]);
       return;
     }
 
-    const canViewDispatches =
-      canAccessTab(user.role, 'carrier') || canAccessTab(user.role, 'coordinator');
-    const canViewWarehouses =
-      canAccessTab(user.role, 'warehouses') || canAccessTab(user.role, 'coordinator');
+    const canViewCoordinator = canAccessTab(user.role, 'coordinator');
+    const canViewDispatches = canAccessTab(user.role, 'carrier') || canViewCoordinator;
+    const canViewWarehouses = canAccessTab(user.role, 'warehouses') || canViewCoordinator;
 
-    const [reqRes, dispRes, whRes] = await Promise.all([
+    const [reqRes, dispRes, whRes, vehRes, slotRes, alertRes] = await Promise.all([
       apiClient.listAidRequests(),
       canViewDispatches ? apiClient.listDispatches() : Promise.resolve({ items: [], total: 0 }),
       canViewWarehouses ? apiClient.listWarehouses() : Promise.resolve({ items: [], total: 0 }),
+      canViewCoordinator ? apiClient.listVehicles() : Promise.resolve({ items: [], total: 0 }),
+      canViewCoordinator ? apiClient.listTimeSlots() : Promise.resolve({ items: [], total: 0 }),
+      canViewWarehouses
+        ? apiClient.listInventoryAlerts()
+        : Promise.resolve({
+            generated_at: '',
+            threshold_percent: 20,
+            total_evaluated_items: 0,
+            critical_alerts_count: 0,
+            affected_warehouses_count: 0,
+            items: [],
+            total: 0,
+          }),
     ]);
     setRequests(reqRes.items);
     setDispatches(dispRes.items);
     setWarehouses(whRes.items);
+    setVehicles(vehRes.items);
+    setTimeSlots(slotRes.items);
+    setInventoryAlerts(alertRes.items);
   }, [user]);
 
   useEffect(() => {
@@ -177,6 +202,8 @@ const AflosShell: React.FC = () => {
             requests={requests}
             warehouses={warehouses}
             dispatches={dispatches}
+            vehicles={vehicles}
+            timeSlots={timeSlots}
             onDataChanged={handleDataChanged}
           />
         )}
@@ -186,7 +213,15 @@ const AflosShell: React.FC = () => {
         )}
 
         {user && isAuthorized && activeTab === 'warehouses' && (
-          <WarehouseSummary warehouses={warehouses} />
+          <WarehouseSummary
+            warehouses={warehouses}
+            inventoryAlerts={inventoryAlerts}
+            onDataChanged={handleDataChanged}
+          />
+        )}
+
+        {user && isAuthorized && activeTab === 'audit' && (
+          <AuditLogPanel refreshTrigger={refreshTrigger} />
         )}
       </main>
 
