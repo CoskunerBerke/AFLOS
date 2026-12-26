@@ -50,6 +50,15 @@ _LAYER_ALIASES: dict[str, str] = {
     "aid_zones": "zones",
 }
 
+_MARKER_HEX_BY_COLOR: dict[str, str] = {
+    "red": "#DC2626",
+    "orange": "#EA580C",
+    "yellow": "#CA8A04",
+    "green": "#16A34A",
+}
+
+_LOW_STOCK_RATIO = Decimal("0.20")
+
 
 def _parse_layers(layers_param: str) -> set[str]:
     selected: set[str] = set()
@@ -77,11 +86,187 @@ def _parse_layers(layers_param: str) -> set[str]:
     return selected
 
 
+def _normalize_category_filter(category: Optional[str]) -> Optional[str]:
+    if category is None:
+        return None
+    normalized = category.strip().upper()
+    if normalized not in AID_CATEGORIES:
+        raise APIError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="ERR_INVALID_CATEGORY",
+            message=f"Unsupported category '{category}'.",
+        )
+    return normalized
+
+
 def _blur_coord(value: Decimal | float, blur: bool) -> float:
     val = float(value)
     if not blur:
         return round(val, 6)
     return round(round(val / 0.005) * 0.005, 4)
+
+
+def _resolve_request_triage(req: AidRequest) -> tuple[int, float, str, str]:
+    if req.triage_score is not None:
+        p_score = req.triage_score.priority_score
+        u_score = float(req.triage_score.urgency_score)
+        band, marker_color = priority_to_band(p_score)
+        return p_score, u_score, band, marker_color
+
+    fallback = TriageService.calculate(
+        category=req.category,
+        affected_people=req.affected_people,
+        has_infants=req.has_infants,
+        has_elderly=req.has_elderly,
+        has_injured=req.has_injured,
+    )
+    return (
+        fallback.priority_score,
+        float(fallback.urgency_score),
+        fallback.priority_band,
+        fallback.severity_color,
+    )
+
+
+def _build_request_feature(
+    req: AidRequest,
+    *,
+    p_score: int,
+    u_score: float,
+    band: str,
+    marker_color: str,
+    privacy_blur: bool,
+) -> GeoJSONFeature:
+    sub_ts = req.submitted_at
+    if sub_ts.tzinfo is None:
+        sub_ts = sub_ts.replace(tzinfo=timezone.utc)
+    lon = _blur_coord(req.longitude, privacy_blur)
+    lat = _blur_coord(req.latitude, privacy_blur)
+    return GeoJSONFeature(
+        id=f"aid_request:{req.id}",
+        geometry=GeoJSONPointGeometry(coordinates=(lon, lat)),
+        properties={
+            "layer_type": "aid_request",
+            "request_id": str(req.id),
+            "zone_id": str(req.zone_id) if req.zone_id else None,
+            "zone_name": req.zone.name if req.zone else None,
+            "category": req.category,
+            "affected_people": req.affected_people,
+            "has_infants": req.has_infants,
+            "has_elderly": req.has_elderly,
+            "has_injured": req.has_injured,
+            "lifecycle_state": req.lifecycle_state,
+            "review_status": req.review_status,
+            "priority_score": p_score,
+            "urgency_score": u_score,
+            "priority_band": band,
+            "marker_color": marker_color,
+            "marker_hex": _MARKER_HEX_BY_COLOR.get(marker_color, "#2563EB"),
+            "submitted_at": sub_ts.isoformat(),
+        },
+    )
+
+
+def _warehouse_has_category(wh: Warehouse, category: str) -> bool:
+    return any(
+        item.category == category and item.available_quantity > 0
+        for item in wh.stock_items
+    )
+
+
+def _build_warehouse_feature(wh: Warehouse) -> GeoJSONFeature:
+    occ_pct = round(wh.occupancy_ratio * 100.0, 2)
+    categories_present = sorted(
+        {item.category for item in wh.stock_items if item.available_quantity > 0}
+    )
+    low_stock_count = sum(
+        1
+        for item in wh.stock_items
+        if item.on_hand_quantity > 0
+        and (item.available_quantity / item.on_hand_quantity) < _LOW_STOCK_RATIO
+    )
+    return GeoJSONFeature(
+        id=f"warehouse:{wh.id}",
+        geometry=GeoJSONPointGeometry(
+            coordinates=(
+                round(float(wh.longitude), 6),
+                round(float(wh.latitude), 6),
+            )
+        ),
+        properties={
+            "layer_type": "warehouse",
+            "warehouse_id": str(wh.id),
+            "zone_id": str(wh.zone_id) if wh.zone_id else None,
+            "name": wh.name,
+            "tier": wh.tier,
+            "max_capacity_m3": float(wh.max_capacity_m3),
+            "used_capacity_m3": float(wh.used_capacity_m3),
+            "available_capacity_m3": float(wh.available_capacity_m3),
+            "occupancy_percent": occ_pct,
+            "stock_items_count": len(wh.stock_items),
+            "categories_available": categories_present,
+            "low_stock_items_count": low_stock_count,
+        },
+    )
+
+
+def _build_zone_feature(
+    zone: AidZone, normalized_category: Optional[str]
+) -> GeoJSONFeature:
+    relevant_needs = (
+        [n for n in zone.aid_needs if n.category == normalized_category]
+        if normalized_category is not None
+        else list(zone.aid_needs)
+    )
+    total_deficit = sum((float(n.open_deficit) for n in relevant_needs), 0.0)
+    open_needs_count = sum(1 for n in relevant_needs if n.open_deficit > 0)
+    return GeoJSONFeature(
+        id=f"aid_zone:{zone.id}",
+        geometry=GeoJSONPointGeometry(
+            coordinates=(
+                round(float(zone.longitude), 6),
+                round(float(zone.latitude), 6),
+            )
+        ),
+        properties={
+            "layer_type": "aid_zone",
+            "zone_id": str(zone.id),
+            "name": zone.name,
+            "disaster_type": zone.disaster_type,
+            "status": zone.status,
+            "open_needs_count": open_needs_count,
+            "total_open_deficit": round(total_deficit, 2),
+        },
+    )
+
+
+def _query_filtered_requests(
+    db: Session,
+    *,
+    include_inactive_requests: bool,
+    normalized_category: Optional[str],
+    zone_id: Optional[uuid.UUID],
+    min_priority: Optional[int],
+) -> list[AidRequest]:
+    stmt = (
+        select(AidRequest)
+        .outerjoin(TriageScore, TriageScore.request_id == AidRequest.id)
+        .options(
+            selectinload(AidRequest.triage_score),
+            selectinload(AidRequest.zone),
+        )
+    )
+    if not include_inactive_requests:
+        stmt = stmt.where(
+            AidRequest.lifecycle_state.in_(("PENDING", "VERIFIED", "DISPATCHED"))
+        )
+    if normalized_category is not None:
+        stmt = stmt.where(AidRequest.category == normalized_category)
+    if zone_id is not None:
+        stmt = stmt.where(AidRequest.zone_id == zone_id)
+    if min_priority is not None:
+        stmt = stmt.where(TriageScore.priority_score >= min_priority)
+    return list(db.scalars(stmt.order_by(AidRequest.submitted_at.desc())).all())
 
 
 @router.get(
@@ -126,115 +311,41 @@ def get_map_layers(
 ) -> MapLayersResponse:
     """Return Leaflet GeoJSON FeatureCollection with triage & capacity data."""
     selected_layers = _parse_layers(layers)
-
-    normalized_category: Optional[str] = None
-    if category is not None:
-        normalized_category = category.strip().upper()
-        if normalized_category not in AID_CATEGORIES:
-            raise APIError(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                code="ERR_INVALID_CATEGORY",
-                message=f"Unsupported category '{category}'.",
-            )
-
+    normalized_category = _normalize_category_filter(category)
     features: list[GeoJSONFeature] = []
 
-    req_stmt = (
-        select(AidRequest)
-        .outerjoin(TriageScore, TriageScore.request_id == AidRequest.id)
-        .options(
-            selectinload(AidRequest.triage_score),
-            selectinload(AidRequest.zone),
-        )
+    req_rows = _query_filtered_requests(
+        db,
+        include_inactive_requests=include_inactive_requests,
+        normalized_category=normalized_category,
+        zone_id=zone_id,
+        min_priority=min_priority,
     )
-    if not include_inactive_requests:
-        req_stmt = req_stmt.where(
-            AidRequest.lifecycle_state.in_(("PENDING", "VERIFIED", "DISPATCHED"))
-        )
-    if normalized_category is not None:
-        req_stmt = req_stmt.where(AidRequest.category == normalized_category)
-    if zone_id is not None:
-        req_stmt = req_stmt.where(AidRequest.zone_id == zone_id)
-    if min_priority is not None:
-        req_stmt = req_stmt.where(TriageScore.priority_score >= min_priority)
-
-    req_rows = db.scalars(req_stmt.order_by(AidRequest.submitted_at.desc())).all()
-
-    active_requests_count = len(req_rows)
+    include_requests_layer = "requests" in selected_layers
     critical_requests_count = 0
-
     for req in req_rows:
-        if req.triage_score is not None:
-            p_score = req.triage_score.priority_score
-            u_score = float(req.triage_score.urgency_score)
-            band, marker_color = priority_to_band(p_score)
-        else:
-            fallback = TriageService.calculate(
-                category=req.category,
-                affected_people=req.affected_people,
-                has_infants=req.has_infants,
-                has_elderly=req.has_elderly,
-                has_injured=req.has_injured,
-            )
-            p_score = fallback.priority_score
-            u_score = float(fallback.urgency_score)
-            band = fallback.priority_band
-            marker_color = fallback.severity_color
-
+        p_score, u_score, band, marker_color = _resolve_request_triage(req)
         if band == "CRITICAL":
             critical_requests_count += 1
-
-        if "requests" in selected_layers:
-            color_hex_map = {
-                "red": "#DC2626",
-                "orange": "#EA580C",
-                "yellow": "#CA8A04",
-                "green": "#16A34A",
-            }
-            sub_ts = req.submitted_at
-            if sub_ts.tzinfo is None:
-                sub_ts = sub_ts.replace(tzinfo=timezone.utc)
-            lon = _blur_coord(req.longitude, privacy_blur)
-            lat = _blur_coord(req.latitude, privacy_blur)
+        if include_requests_layer:
             features.append(
-                GeoJSONFeature(
-                    id=f"aid_request:{req.id}",
-                    geometry=GeoJSONPointGeometry(coordinates=(lon, lat)),
-                    properties={
-                        "layer_type": "aid_request",
-                        "request_id": str(req.id),
-                        "zone_id": str(req.zone_id) if req.zone_id else None,
-                        "zone_name": req.zone.name if req.zone else None,
-                        "category": req.category,
-                        "affected_people": req.affected_people,
-                        "has_infants": req.has_infants,
-                        "has_elderly": req.has_elderly,
-                        "has_injured": req.has_injured,
-                        "lifecycle_state": req.lifecycle_state,
-                        "review_status": req.review_status,
-                        "priority_score": p_score,
-                        "urgency_score": u_score,
-                        "priority_band": band,
-                        "marker_color": marker_color,
-                        "marker_hex": color_hex_map.get(marker_color, "#2563EB"),
-                        "submitted_at": sub_ts.isoformat(),
-                    },
+                _build_request_feature(
+                    req,
+                    p_score=p_score,
+                    u_score=u_score,
+                    band=band,
+                    marker_color=marker_color,
+                    privacy_blur=privacy_blur,
                 )
             )
 
     wh_stmt = select(Warehouse).options(selectinload(Warehouse.stock_items))
     if zone_id is not None:
         wh_stmt = wh_stmt.where(Warehouse.zone_id == zone_id)
-
-    wh_rows = db.scalars(wh_stmt.order_by(Warehouse.name.asc())).all()
+    wh_rows = list(db.scalars(wh_stmt.order_by(Warehouse.name.asc())).all())
     if normalized_category is not None:
         wh_rows = [
-            wh
-            for wh in wh_rows
-            if any(
-                item.category == normalized_category and item.available_quantity > 0
-                for item in wh.stock_items
-            )
+            wh for wh in wh_rows if _warehouse_has_category(wh, normalized_category)
         ]
 
     total_wh_cap = sum((float(wh.max_capacity_m3) for wh in wh_rows), 0.0)
@@ -244,46 +355,7 @@ def get_map_layers(
     )
 
     if "warehouses" in selected_layers:
-        for wh in wh_rows:
-            occ_pct = round(wh.occupancy_ratio * 100.0, 2)
-            categories_present = sorted(
-                {
-                    item.category
-                    for item in wh.stock_items
-                    if item.available_quantity > 0
-                }
-            )
-            low_stock_count = sum(
-                1
-                for item in wh.stock_items
-                if item.on_hand_quantity > 0
-                and (item.available_quantity / item.on_hand_quantity) < Decimal("0.20")
-            )
-            features.append(
-                GeoJSONFeature(
-                    id=f"warehouse:{wh.id}",
-                    geometry=GeoJSONPointGeometry(
-                        coordinates=(
-                            round(float(wh.longitude), 6),
-                            round(float(wh.latitude), 6),
-                        )
-                    ),
-                    properties={
-                        "layer_type": "warehouse",
-                        "warehouse_id": str(wh.id),
-                        "zone_id": str(wh.zone_id) if wh.zone_id else None,
-                        "name": wh.name,
-                        "tier": wh.tier,
-                        "max_capacity_m3": float(wh.max_capacity_m3),
-                        "used_capacity_m3": float(wh.used_capacity_m3),
-                        "available_capacity_m3": float(wh.available_capacity_m3),
-                        "occupancy_percent": occ_pct,
-                        "stock_items_count": len(wh.stock_items),
-                        "categories_available": categories_present,
-                        "low_stock_items_count": low_stock_count,
-                    },
-                )
-            )
+        features.extend(_build_warehouse_feature(wh) for wh in wh_rows)
 
     zone_stmt = (
         select(AidZone)
@@ -292,8 +364,7 @@ def get_map_layers(
     )
     if zone_id is not None:
         zone_stmt = zone_stmt.where(AidZone.id == zone_id)
-
-    zone_rows = db.scalars(zone_stmt.order_by(AidZone.name.asc())).all()
+    zone_rows = list(db.scalars(zone_stmt.order_by(AidZone.name.asc())).all())
     if normalized_category is not None:
         zone_rows = [
             z
@@ -302,41 +373,15 @@ def get_map_layers(
         ]
 
     if "zones" in selected_layers:
-        for z in zone_rows:
-            relevant_needs = (
-                [n for n in z.aid_needs if n.category == normalized_category]
-                if normalized_category is not None
-                else list(z.aid_needs)
-            )
-            total_deficit = sum((float(n.open_deficit) for n in relevant_needs), 0.0)
-            features.append(
-                GeoJSONFeature(
-                    id=f"aid_zone:{z.id}",
-                    geometry=GeoJSONPointGeometry(
-                        coordinates=(
-                            round(float(z.longitude), 6),
-                            round(float(z.latitude), 6),
-                        )
-                    ),
-                    properties={
-                        "layer_type": "aid_zone",
-                        "zone_id": str(z.id),
-                        "name": z.name,
-                        "disaster_type": z.disaster_type,
-                        "status": z.status,
-                        "open_needs_count": sum(
-                            1 for n in relevant_needs if n.open_deficit > 0
-                        ),
-                        "total_open_deficit": round(total_deficit, 2),
-                    },
-                )
-            )
+        features.extend(
+            _build_zone_feature(z, normalized_category) for z in zone_rows
+        )
 
     return MapLayersResponse(
         generated_at=utcnow(),
         privacy_blurred=privacy_blur,
         summary=MapLayersSummary(
-            active_requests_count=active_requests_count,
+            active_requests_count=len(req_rows),
             critical_requests_count=critical_requests_count,
             warehouses_count=len(wh_rows),
             active_zones_count=len(zone_rows),
