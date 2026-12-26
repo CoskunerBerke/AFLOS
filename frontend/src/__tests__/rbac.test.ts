@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   canAccessTab,
   canCreateDispatch,
+  canMutateWarehouseCapacity,
   canReviewRequests,
+  canUpdateMissionStatus,
+  canViewAuditLogs,
   getAllowedTabs,
   validateTcKimlikNo,
 } from '../utils/rbac';
@@ -28,6 +31,7 @@ describe('RBAC permissions & T.C. Kimlik No checksum validation', () => {
     expect(canAccessTab(null, 'coordinator')).toBe(false);
     expect(canAccessTab(null, 'carrier')).toBe(false);
     expect(canAccessTab(null, 'warehouses')).toBe(false);
+    expect(canAccessTab(null, 'audit')).toBe(false);
   });
 
   it('isolates each operational role to its own authorized screens', () => {
@@ -40,18 +44,35 @@ describe('RBAC permissions & T.C. Kimlik No checksum validation', () => {
     expect(canReviewRequests('COORDINATOR')).toBe(true);
     expect(canReviewRequests('CARRIER')).toBe(false);
     expect(canCreateDispatch('REPORTER')).toBe(false);
+    expect(canUpdateMissionStatus('FIELD_STAFF')).toBe(true);
+    expect(canUpdateMissionStatus('REPORTER')).toBe(false);
+  });
+
+  it('restricts Audit Logs strictly to ADMIN and Warehouse mutations to authorized roles', () => {
+    expect(canAccessTab('ADMIN', 'audit')).toBe(true);
+    expect(canAccessTab('COORDINATOR', 'audit')).toBe(false);
+    expect(canAccessTab('WAREHOUSE_STAFF', 'audit')).toBe(false);
+    expect(canAccessTab('CARRIER', 'audit')).toBe(false);
+    expect(canAccessTab('REPORTER', 'audit')).toBe(false);
+
+    expect(canViewAuditLogs('ADMIN')).toBe(true);
+    expect(canViewAuditLogs('COORDINATOR')).toBe(false);
+
+    expect(canMutateWarehouseCapacity('WAREHOUSE_STAFF')).toBe(true);
+    expect(canMutateWarehouseCapacity('COORDINATOR')).toBe(true);
+    expect(canMutateWarehouseCapacity('ADMIN')).toBe(true);
+    expect(canMutateWarehouseCapacity('CARRIER')).toBe(false);
+    expect(canMutateWarehouseCapacity('REPORTER')).toBe(false);
   });
 
   it('enforces CARRIER mission ownership & blocks unauthorized dispatch in apiClient', async () => {
     await apiClient.login({ email: 'carrier1@aflos.org', password: DEMO_PASSWORD });
     const dispatches = await apiClient.listDispatches();
-    // carrier1 (Ahmet Yılmaz) must ONLY receive his own missions, never Mustafa Çebin's
     expect(dispatches.items.length).toBeGreaterThan(0);
     expect(
       dispatches.items.every((d) => d.carrier_id === '11812156-dbab-5e9c-a3ed-f12eb6b61fe4')
     ).toBe(true);
 
-    // Carrier attempting to create a dispatch must be rejected
     await expect(
       apiClient.createDispatch({
         vehicle_id: SEEDED_VEHICLES[0].id,

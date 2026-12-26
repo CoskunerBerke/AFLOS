@@ -287,6 +287,24 @@ export interface VehicleOption {
   carrier_name: string;
 }
 
+export interface VehicleResponse {
+  id: string;
+  plate: string;
+  license_plate: string;
+  vehicle_type: string;
+  capacity_kg: number | string;
+  capacity_m3: number | string;
+  carrier_id: string;
+  carrier_name: string | null;
+  active_mission_id: string | null;
+  is_available: boolean;
+}
+
+export interface VehicleListResponse {
+  items: VehicleResponse[];
+  total: number;
+}
+
 export interface TimeSlotOption {
   id: string;
   zone_id: string;
@@ -294,6 +312,95 @@ export interface TimeSlotOption {
   label: string;
   available_slots: number;
   max_vehicles: number;
+}
+
+export interface TimeSlotResponse {
+  id: string;
+  zone_id: string;
+  zone_name: string;
+  zone_status: string;
+  starts_at: string;
+  ends_at: string;
+  max_vehicles: number;
+  assigned_vehicles: number;
+  available_slots: number;
+  has_capacity: boolean;
+  label: string;
+  version: number;
+}
+
+export interface TimeSlotListResponse {
+  items: TimeSlotResponse[];
+  total: number;
+}
+
+export interface CapacityMutationRequest {
+  volume_m3: number;
+  reason?: string;
+}
+
+export interface CapacityMutationResponse {
+  status: string;
+  action: string;
+  delta_m3: number;
+  warehouse: WarehouseCapacityResponse;
+  actor_id: string;
+  actor_role: string;
+}
+
+export type AlertSeverity = 'STOCKOUT' | 'CRITICAL' | 'WARNING';
+
+export interface InventoryAlertItem {
+  stock_item_id: string;
+  warehouse_id: string;
+  warehouse_name: string;
+  warehouse_tier: string;
+  zone_id: string | null;
+  zone_name: string | null;
+  category: string;
+  item_name: string;
+  unit: string;
+  on_hand_quantity: number;
+  reserved_quantity: number;
+  available_quantity: number;
+  zone_required_quantity: number | null;
+  availability_percent: number;
+  demand_coverage_percent: number | null;
+  stock_ratio_percent: number;
+  threshold_percent: number;
+  deficit_quantity: number;
+  severity: AlertSeverity;
+  message: string;
+}
+
+export interface InventoryAlertsResponse {
+  generated_at: string;
+  threshold_percent: number;
+  total_evaluated_items: number;
+  critical_alerts_count: number;
+  affected_warehouses_count: number;
+  items: InventoryAlertItem[];
+  total: number;
+}
+
+export interface AuditEntryResponse {
+  id: string;
+  actor_id: string | null;
+  actor_name: string | null;
+  actor_role: string | null;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  occurred_at: string;
+  payload: Record<string, unknown> | null;
+}
+
+export interface AuditLogListResponse {
+  items: AuditEntryResponse[];
+  page: number;
+  page_size: number;
+  total: number;
+  has_more: boolean;
 }
 
 export interface AidZoneOption {
@@ -312,4 +419,5 @@ export type ActiveTab =
   | 'request'
   | 'coordinator'
   | 'carrier'
-  | 'warehouses';
+  | 'warehouses'
+  | 'audit';

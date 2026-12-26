@@ -13,6 +13,8 @@ import type {
   AidCategory,
   AidRequestDetailOut,
   DispatchResponse,
+  TimeSlotResponse,
+  VehicleResponse,
   WarehouseCapacityResponse,
 } from '../types/api';
 import { apiClient } from '../services/apiClient';
@@ -21,6 +23,7 @@ import {
   LIFECYCLE_LABELS,
   SHIPMENT_STATUS_LABELS,
   formatRelativeTime,
+  formatVehicleType,
   getCategoryMeta,
   priorityToBand,
 } from '../utils/triage';
@@ -30,13 +33,32 @@ interface CoordinatorPanelProps {
   requests: AidRequestDetailOut[];
   warehouses: WarehouseCapacityResponse[];
   dispatches: DispatchResponse[];
+  vehicles?: VehicleResponse[];
+  timeSlots?: TimeSlotResponse[];
   onDataChanged: () => void;
+}
+
+function formatTimeSlotDisplay(slot: TimeSlotResponse): string {
+  if (slot.starts_at && slot.ends_at) {
+    const startDate = new Date(slot.starts_at);
+    const endDate = new Date(slot.ends_at);
+    if (!Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())) {
+      const timeFmt = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      const quotaText = slot.has_capacity
+        ? `${slot.available_slots}/${slot.max_vehicles} araç kotası boş`
+        : 'Kota dolu';
+      return `${timeFmt.format(startDate)} – ${timeFmt.format(endDate)} · ${slot.zone_name} · ${quotaText}`;
+    }
+  }
+  return slot.label.replaceAll('(', '· ').replaceAll(')', '');
 }
 
 export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
   requests,
   warehouses,
   dispatches,
+  vehicles = [],
+  timeSlots = [],
   onDataChanged,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<AidCategory | ''>('');
@@ -44,11 +66,45 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const fleetOptions = useMemo(() => {
+    if (vehicles.length > 0) return vehicles;
+    return SEEDED_VEHICLES.map((v) => ({
+      id: v.id,
+      plate: v.plate,
+      license_plate: v.plate,
+      vehicle_type: v.vehicle_type,
+      capacity_kg: Math.round(v.capacity_m3 * 250),
+      capacity_m3: v.capacity_m3,
+      carrier_id: v.carrier_id,
+      carrier_name: v.carrier_name,
+      active_mission_id: null,
+      is_available: true,
+    }));
+  }, [vehicles]);
+
+  const slotOptions = useMemo(() => {
+    if (timeSlots.length > 0) return timeSlots;
+    return SEEDED_TIME_SLOTS.map((s) => ({
+      id: s.id,
+      zone_id: s.zone_id,
+      zone_name: s.zone_name,
+      zone_status: 'ACTIVE',
+      starts_at: '',
+      ends_at: '',
+      max_vehicles: s.max_vehicles,
+      assigned_vehicles: Math.max(0, s.max_vehicles - s.available_slots),
+      available_slots: s.available_slots,
+      has_capacity: s.available_slots > 0,
+      label: s.label,
+      version: 1,
+    }));
+  }, [timeSlots]);
+
   const [dispatchTarget, setDispatchTarget] = useState<AidRequestDetailOut | null>(null);
-  const [selectedVehicleId, setSelectedVehicleId] = useState(SEEDED_VEHICLES[0].id);
-  const [selectedSlotId, setSelectedSlotId] = useState(SEEDED_TIME_SLOTS[0].id);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(fleetOptions[0]?.id ?? '');
+  const [selectedSlotId, setSelectedSlotId] = useState(slotOptions[0]?.id ?? '');
   const [selectedWarehouseId, setSelectedWarehouseId] = useState(
-    warehouses[0]?.id ?? '22222222-2222-4000-8000-000000000001'
+    warehouses[0]?.id ?? '44653430-94a1-5ac7-9884-4a71608171ce'
   );
   const [creatingDispatch, setCreatingDispatch] = useState(false);
 
@@ -60,20 +116,28 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
   }, [requests, categoryFilter, stateFilter]);
 
   const targetZoneSlots = useMemo(() => {
-    if (!dispatchTarget?.zone_id) return SEEDED_TIME_SLOTS.slice(0, 3);
-    const matched = SEEDED_TIME_SLOTS.filter((s) => s.zone_id === dispatchTarget.zone_id);
-    return matched.length > 0 ? matched : SEEDED_TIME_SLOTS.slice(0, 3);
-  }, [dispatchTarget]);
+    if (!dispatchTarget?.zone_id) return slotOptions.slice(0, 5);
+    const matched = slotOptions.filter((s) => s.zone_id === dispatchTarget.zone_id);
+    return matched.length > 0 ? matched : slotOptions.slice(0, 5);
+  }, [dispatchTarget, slotOptions]);
 
   const handleOpenDispatchModal = (req: AidRequestDetailOut) => {
     setFeedback(null);
+    const preferredVehicle = fleetOptions.find((v) => v.is_available) ?? fleetOptions[0];
+    if (preferredVehicle) {
+      setSelectedVehicleId(preferredVehicle.id);
+    }
     const matchingWh = warehouses.find((w) => w.zone_id === req.zone_id) ?? warehouses[0];
     if (matchingWh) {
       setSelectedWarehouseId(matchingWh.id);
     }
     const matchingSlot =
-      SEEDED_TIME_SLOTS.find((s) => s.zone_id === req.zone_id) ?? SEEDED_TIME_SLOTS[0];
-    setSelectedSlotId(matchingSlot.id);
+      slotOptions.find((s) => s.zone_id === req.zone_id && s.has_capacity) ??
+      slotOptions.find((s) => s.zone_id === req.zone_id) ??
+      slotOptions[0];
+    if (matchingSlot) {
+      setSelectedSlotId(matchingSlot.id);
+    }
     setDispatchTarget(req);
   };
 
@@ -113,7 +177,7 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
     setCreatingDispatch(true);
     setFeedback(null);
     try {
-      const vehicle = SEEDED_VEHICLES.find((v) => v.id === selectedVehicleId) ?? SEEDED_VEHICLES[0];
+      const vehicle = fleetOptions.find((v) => v.id === selectedVehicleId) ?? fleetOptions[0];
       const created = await apiClient.createDispatch({
         vehicle_id: vehicle.id,
         carrier_id: vehicle.carrier_id,
@@ -126,7 +190,7 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
       setFeedback({
         type: 'ok',
         text: `Sevk emri oluşturuldu · Araç: ${created.vehicle_plate ?? vehicle.plate} · Sürücü: ${
-          created.carrier_name ?? vehicle.carrier_name
+          created.carrier_name ?? vehicle.carrier_name ?? 'Atandı'
         }`,
       });
       setDispatchTarget(null);
@@ -424,27 +488,40 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                <label
+                  htmlFor="dispatch-vehicle-select"
+                  className="block text-xs font-bold text-slate-600 mb-1.5"
+                >
                   Atanacak Araç ve Sürücü
                 </label>
                 <select
+                  id="dispatch-vehicle-select"
                   value={selectedVehicleId}
                   onChange={(e) => setSelectedVehicleId(e.target.value)}
                   className="w-full py-2.5 px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold"
                 >
-                  {SEEDED_VEHICLES.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.plate} · {v.carrier_name} · {v.vehicle_type}
-                    </option>
-                  ))}
+                  {fleetOptions.map((v) => {
+                    const typeText = formatVehicleType(v.vehicle_type);
+                    const capText = typeText.includes('m³') ? typeText : `${typeText} · ${v.capacity_m3} m³`;
+                    const statusSuffix = v.is_available ? 'Müsait' : 'Görevde';
+                    return (
+                      <option key={v.id} value={v.id}>
+                        {v.plate} · {v.carrier_name ?? 'Sürücü'} · {capText} · {statusSuffix}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                <label
+                  htmlFor="dispatch-warehouse-select"
+                  className="block text-xs font-bold text-slate-600 mb-1.5"
+                >
                   Çıkış Yapılacak Kaynak Depo
                 </label>
                 <select
+                  id="dispatch-warehouse-select"
                   value={selectedWarehouseId}
                   onChange={(e) => setSelectedWarehouseId(e.target.value)}
                   className="w-full py-2.5 px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold"
@@ -458,17 +535,21 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                <label
+                  htmlFor="dispatch-slot-select"
+                  className="block text-xs font-bold text-slate-600 mb-1.5"
+                >
                   Hedef Bölge Varış Zaman Dilimi
                 </label>
                 <select
+                  id="dispatch-slot-select"
                   value={selectedSlotId}
                   onChange={(e) => setSelectedSlotId(e.target.value)}
                   className="w-full py-2.5 px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold"
                 >
                   {targetZoneSlots.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
+                    <option key={s.id} value={s.id} disabled={!s.has_capacity}>
+                      {formatTimeSlotDisplay(s)}
                     </option>
                   ))}
                 </select>
