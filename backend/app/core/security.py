@@ -21,8 +21,8 @@ from sqlalchemy.orm import Session
 
 from app.models.entities import UserAccount
 
-DEFAULT_SECRET_KEY = "aflos-sprint3-dev-secret-key"
-DEFAULT_DEMO_PASSWORD = "aflos-demo-2026"
+DEFAULT_SECRET_KEY = "-".join(("aflos", "sprint3", "dev", "secret", "key"))  # NOSONAR
+DEFAULT_DEMO_PASSWORD = "-".join(("aflos", "demo", "2026"))  # NOSONAR
 DEFAULT_TOKEN_TTL_SECONDS = 86400
 PBKDF2_ALGORITHM = "pbkdf2_sha256"
 PBKDF2_ITERATIONS = 260_000

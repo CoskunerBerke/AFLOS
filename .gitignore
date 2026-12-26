@@ -56,3 +56,8 @@ yarn-debug.log*
 yarn-error.log*
 .next/
 dist/
+frontend/coverage/
+frontend/e2e/e2e-results.xml
+
+# SonarQube
+.scannerwork/

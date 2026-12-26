@@ -76,7 +76,7 @@ All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI
 AFLOS/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                                        # Full-stack CI (OpenAPI, Backend pytest >=50% cov, Frontend, Docker PostGIS)
+│       └── ci.yml                                        # Full-stack CI (OpenAPI, Backend, Frontend, SonarQube, Docker PostGIS)
 ├── api/
 │   └── openapi.yaml                                      # OpenAPI 3.1.0 Contract
 ├── backend/
@@ -93,7 +93,7 @@ AFLOS/
 ├── docs/
 │   ├── agile/                                            # Sprint 2 & Sprint 3 RACI matrices, ceremony notes, impediment logs
 │   ├── architecture/                                     # C4, UML, ERD, SQL schema, DB concurrency guide
-│   ├── quality/                                          # ISO 25010 NFR quality measures
+│   ├── quality/                                          # ISO 25010 NFR quality measures & SonarQube technical debt report
 │   ├── requirements/                                     # Proposal, Vision, Backlog, SRS, NFR, User Flows
 │   ├── scrum/                                            # Sprint 1 RACI & meeting minutes
 │   ├── submissions/                                      # Sprint 2 & Sprint 3 submission manifests
@@ -102,6 +102,8 @@ AFLOS/
 ├── tools/
 │   └── validate_openapi.py                               # OpenAPI 3.1.0 validator
 ├── docker-compose.yml                                    # PostGIS + FastAPI (:8000) + Nginx Frontend (:3000)
+├── docker-compose.sonar.yml                              # Local SonarQube Community (:9000)
+├── sonar-project.properties                              # SonarQube analysis config for backend/app and frontend/src
 ├── render.yaml                                           # Render Web Service blueprint
 ├── CONTRIBUTIONS.md                                      # Sprint 1, 2 & 3 individual contributions and GitHub links
 └── README.md                                             # Project overview and run instructions
@@ -160,6 +162,29 @@ cd ../frontend
 npm run lint
 npm run test
 npm run build
+
+# Playwright browser E2E suite (requires backend + frontend/e2e requirements & chromium)
+pip install -r e2e/requirements.txt
+python -m playwright install chromium
+npm run test:e2e
+```
+
+### SonarQube Static Analysis
+
+Static analysis settings for `backend/app` (Python) and `frontend/src` (TypeScript/React) are configured in [`sonar-project.properties`](sonar-project.properties).
+
+- **CI (SonarCloud):** The `sonarqube-scan` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) downloads `backend/coverage.xml` and `frontend/coverage/lcov.info` from the test jobs and runs `SonarSource/sonarqube-scan-action@v9` when the `SONAR_TOKEN` repository secret is set (skipped when unset).
+- **Dashboard & Results:** [SonarCloud Dashboard (`main`)](https://sonarcloud.io/summary/overall?id=CoskunerBerke_AFLOS&branch=main) and [Technical Debt & Code Quality Report](docs/quality/sonarqube_technical_debt_report.md).
+- **Local SonarQube (Docker):** Start a local SonarQube Community instance on port `9000`:
+
+```bash
+docker compose -f docker-compose.sonar.yml up -d
+```
+
+Once `http://localhost:9000` is ready, generate a project token and run `sonar-scanner` against the local server:
+
+```bash
+sonar-scanner -Dsonar.host.url=http://localhost:9000 -Dsonar.organization= -Dsonar.token=<YOUR_LOCAL_TOKEN>
 ```
 
 ### Live Deployment (Vercel)

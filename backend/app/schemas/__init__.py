@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.schemas.audit import AuditEntryResponse, AuditLogListResponse
 from app.schemas.auth import (
     CitizenRegisterRequest,
     CurrentUserResponse,
@@ -46,6 +47,8 @@ from app.schemas.requests import (
     DuplicateClusterHintOut,
     TriageSummaryOut,
 )
+from app.schemas.time_slot import TimeSlotListResponse, TimeSlotResponse
+from app.schemas.vehicle import VehicleListResponse, VehicleResponse
 from app.schemas.warehouse import (
     CapacityMutationRequest,
     CapacityMutationResponse,
@@ -65,6 +68,8 @@ __all__ = [
     "AidRequestReviewInput",
     "AidRequestTrackingOut",
     "AlertSeverity",
+    "AuditEntryResponse",
+    "AuditLogListResponse",
     "CapacityMutationRequest",
     "CapacityMutationResponse",
     "CapacityTransferRequest",
@@ -90,9 +95,13 @@ __all__ = [
     "ProofMethodEnum",
     "ShipmentItemResponse",
     "ShipmentStatusEnum",
+    "TimeSlotListResponse",
+    "TimeSlotResponse",
     "TokenRequest",
     "TokenResponse",
     "TriageSummaryOut",
+    "VehicleListResponse",
+    "VehicleResponse",
     "WarehouseCapacityResponse",
     "WarehouseListResponse",
 ]

@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from decimal import Decimal
+from typing import Any, TypeVar
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
@@ -44,17 +45,91 @@ from app.models.entities import (
 
 DEFAULT_MAX_RETRIES = 8
 RETRY_BASE_DELAY_SEC = 0.005
+ZERO = Decimal("0")
+
+QuantityLike = Decimal | int | float | str
+RowT = TypeVar("RowT", Warehouse, StockItem, StockReservation, TimeSlot, AidNeed)
+ResultT = TypeVar("ResultT")
 
 
-def _to_positive_decimal(value: Decimal | int | float | str, field_name: str) -> Decimal:
+def _to_positive_decimal(value: QuantityLike, field_name: str) -> Decimal:
     dec = Decimal(str(value))
-    if dec <= Decimal("0"):
+    if dec <= ZERO:
         raise ValueError(f"{field_name} must be strictly positive, got {dec}")
     return dec
 
 
+def _require_positive_count(count: int) -> None:
+    if count <= 0:
+        raise ValueError(f"count must be positive, got {count}")
+
+
 def _sleep_backoff(attempt: int) -> None:
     time.sleep(RETRY_BASE_DELAY_SEC * (attempt + 1))
+
+
+def _lock_row(session: Session, model: type[RowT], row_id: uuid.UUID) -> RowT:
+    """Load one row with ``SELECT ... FOR UPDATE`` or raise ``EntityNotFoundError``."""
+    row = session.execute(
+        select(model).where(model.id == row_id).with_for_update()
+    ).scalar_one_or_none()
+    if row is None:
+        raise EntityNotFoundError(f"{model.__name__} {row_id} not found.")
+    return row
+
+
+def _versioned_update(
+    session: Session,
+    row: Warehouse | StockItem | TimeSlot | AidNeed,
+    *invariants: Any,
+    **values: Any,
+) -> bool:
+    """Apply ``values`` only if ``row.version`` is unchanged and ``invariants`` hold.
+
+    Returns ``False`` when a concurrent writer got in between the SELECT and
+    this UPDATE. ``row`` is expired either way, so its next read is fresh.
+    """
+    model = type(row)
+    result = session.execute(
+        update(model)
+        .where(model.id == row.id, model.version == row.version, *invariants)
+        .values(version=model.version + 1, **values)
+    )
+    session.expire(row)
+    return result.rowcount == 1
+
+
+def _retry_on_conflict(
+    session: Session,
+    attempt_once: Callable[[], ResultT | None],
+    *,
+    action: str,
+    max_retries: int,
+    handle_lock_errors: bool = True,
+) -> ResultT:
+    """Run ``attempt_once`` until it returns a result, backing off between tries.
+
+    ``attempt_once`` returns ``None`` when its versioned UPDATE lost a race.
+    Domain errors propagate immediately. With ``handle_lock_errors``, a driver
+    ``OperationalError`` rolls the session back and counts as a lost race.
+    """
+    for attempt in range(max_retries):
+        try:
+            result = attempt_once()
+        except OperationalError as exc:
+            if not handle_lock_errors:
+                raise
+            session.rollback()
+            if attempt == max_retries - 1:
+                raise ConcurrencyConflictError(
+                    f"Database lock contention while {action}."
+                ) from exc
+        else:
+            if result is not None:
+                return result
+        _sleep_backoff(attempt)
+
+    raise ConcurrencyConflictError(f"Exceeded {max_retries} retries {action}.")
 
 
 class WarehouseCapacityLockService:
@@ -64,7 +139,7 @@ class WarehouseCapacityLockService:
     def reserve_capacity(
         session: Session,
         warehouse_id: uuid.UUID,
-        volume_m3: Decimal | int | float | str,
+        volume_m3: QuantityLike,
         *,
         actor_id: uuid.UUID | None = None,
         reason: str = "CARGO_INTAKE",
@@ -81,79 +156,39 @@ class WarehouseCapacityLockService:
         """
         delta = _to_positive_decimal(volume_m3, "volume_m3")
 
-        for attempt in range(max_retries):
-            try:
-                stmt = (
-                    select(Warehouse)
-                    .where(Warehouse.id == warehouse_id)
-                    .with_for_update()
+        def attempt_once() -> Warehouse | None:
+            warehouse = _lock_row(session, Warehouse, warehouse_id)
+            if Decimal(warehouse.used_capacity_m3) + delta > Decimal(warehouse.max_capacity_m3):
+                raise CapacityExceededError(
+                    f"Warehouse '{warehouse.name}' capacity exceeded: "
+                    f"used={warehouse.used_capacity_m3} m3 + requested={delta} m3 "
+                    f"> max={warehouse.max_capacity_m3} m3 "
+                    f"(available={warehouse.available_capacity_m3} m3)."
                 )
-                warehouse = session.execute(stmt).scalar_one_or_none()
-                if warehouse is None:
-                    raise EntityNotFoundError(f"Warehouse {warehouse_id} not found.")
+            if not _versioned_update(
+                session,
+                warehouse,
+                Warehouse.used_capacity_m3 + delta <= Warehouse.max_capacity_m3,
+                used_capacity_m3=Warehouse.used_capacity_m3 + delta,
+            ):
+                return None
+            session.refresh(warehouse)
+            if record_audit:
+                _audit_capacity(session, warehouse, "CAPACITY_RESERVED", delta, reason, actor_id)
+            return warehouse
 
-                projected = Decimal(warehouse.used_capacity_m3) + delta
-                if projected > Decimal(warehouse.max_capacity_m3):
-                    raise CapacityExceededError(
-                        f"Warehouse '{warehouse.name}' capacity exceeded: "
-                        f"used={warehouse.used_capacity_m3} m3 + requested={delta} m3 "
-                        f"> max={warehouse.max_capacity_m3} m3 "
-                        f"(available={warehouse.available_capacity_m3} m3)."
-                    )
-
-                upd = (
-                    update(Warehouse)
-                    .where(
-                        Warehouse.id == warehouse_id,
-                        Warehouse.version == warehouse.version,
-                        Warehouse.used_capacity_m3 + delta <= Warehouse.max_capacity_m3,
-                    )
-                    .values(
-                        used_capacity_m3=Warehouse.used_capacity_m3 + delta,
-                        version=Warehouse.version + 1,
-                    )
-                )
-                result = session.execute(upd)
-                if result.rowcount == 1:
-                    session.expire(warehouse)
-                    session.refresh(warehouse)
-                    if record_audit:
-                        session.add(
-                            AuditEntry(
-                                actor_id=actor_id,
-                                entity_type="Warehouse",
-                                entity_id=warehouse.id,
-                                action="CAPACITY_RESERVED",
-                                payload={
-                                    "delta_m3": str(delta),
-                                    "used_capacity_m3": str(warehouse.used_capacity_m3),
-                                    "max_capacity_m3": str(warehouse.max_capacity_m3),
-                                    "reason": reason,
-                                },
-                            )
-                        )
-                    return warehouse
-
-                # Concurrent modification happened between SELECT and UPDATE.
-                session.expire(warehouse)
-                _sleep_backoff(attempt)
-            except OperationalError:
-                session.rollback()
-                if attempt == max_retries - 1:
-                    raise ConcurrencyConflictError(
-                        f"Database lock contention while reserving capacity on warehouse {warehouse_id}."
-                    )
-                _sleep_backoff(attempt)
-
-        raise ConcurrencyConflictError(
-            f"Exceeded {max_retries} retries reserving capacity on warehouse {warehouse_id}."
+        return _retry_on_conflict(
+            session,
+            attempt_once,
+            action=f"reserving capacity on warehouse {warehouse_id}",
+            max_retries=max_retries,
         )
 
     @staticmethod
     def release_capacity(
         session: Session,
         warehouse_id: uuid.UUID,
-        volume_m3: Decimal | int | float | str,
+        volume_m3: QuantityLike,
         *,
         actor_id: uuid.UUID | None = None,
         reason: str = "CARGO_DISPATCH",
@@ -163,68 +198,30 @@ class WarehouseCapacityLockService:
         """Atomically release ``volume_m3`` from a warehouse without dropping below 0."""
         delta = _to_positive_decimal(volume_m3, "volume_m3")
 
-        for attempt in range(max_retries):
-            try:
-                stmt = (
-                    select(Warehouse)
-                    .where(Warehouse.id == warehouse_id)
-                    .with_for_update()
+        def attempt_once() -> Warehouse | None:
+            warehouse = _lock_row(session, Warehouse, warehouse_id)
+            if Decimal(warehouse.used_capacity_m3) < delta:
+                raise CapacityExceededError(
+                    f"Cannot release {delta} m3 from warehouse '{warehouse.name}': "
+                    f"only {warehouse.used_capacity_m3} m3 is currently used."
                 )
-                warehouse = session.execute(stmt).scalar_one_or_none()
-                if warehouse is None:
-                    raise EntityNotFoundError(f"Warehouse {warehouse_id} not found.")
+            if not _versioned_update(
+                session,
+                warehouse,
+                Warehouse.used_capacity_m3 - delta >= ZERO,
+                used_capacity_m3=Warehouse.used_capacity_m3 - delta,
+            ):
+                return None
+            session.refresh(warehouse)
+            if record_audit:
+                _audit_capacity(session, warehouse, "CAPACITY_RELEASED", delta, reason, actor_id)
+            return warehouse
 
-                if Decimal(warehouse.used_capacity_m3) < delta:
-                    raise CapacityExceededError(
-                        f"Cannot release {delta} m3 from warehouse '{warehouse.name}': "
-                        f"only {warehouse.used_capacity_m3} m3 is currently used."
-                    )
-
-                upd = (
-                    update(Warehouse)
-                    .where(
-                        Warehouse.id == warehouse_id,
-                        Warehouse.version == warehouse.version,
-                        Warehouse.used_capacity_m3 - delta >= Decimal("0"),
-                    )
-                    .values(
-                        used_capacity_m3=Warehouse.used_capacity_m3 - delta,
-                        version=Warehouse.version + 1,
-                    )
-                )
-                result = session.execute(upd)
-                if result.rowcount == 1:
-                    session.expire(warehouse)
-                    session.refresh(warehouse)
-                    if record_audit:
-                        session.add(
-                            AuditEntry(
-                                actor_id=actor_id,
-                                entity_type="Warehouse",
-                                entity_id=warehouse.id,
-                                action="CAPACITY_RELEASED",
-                                payload={
-                                    "delta_m3": str(delta),
-                                    "used_capacity_m3": str(warehouse.used_capacity_m3),
-                                    "max_capacity_m3": str(warehouse.max_capacity_m3),
-                                    "reason": reason,
-                                },
-                            )
-                        )
-                    return warehouse
-
-                session.expire(warehouse)
-                _sleep_backoff(attempt)
-            except OperationalError:
-                session.rollback()
-                if attempt == max_retries - 1:
-                    raise ConcurrencyConflictError(
-                        f"Database lock contention while releasing capacity on warehouse {warehouse_id}."
-                    )
-                _sleep_backoff(attempt)
-
-        raise ConcurrencyConflictError(
-            f"Exceeded {max_retries} retries releasing capacity on warehouse {warehouse_id}."
+        return _retry_on_conflict(
+            session,
+            attempt_once,
+            action=f"releasing capacity on warehouse {warehouse_id}",
+            max_retries=max_retries,
         )
 
     @staticmethod
@@ -232,7 +229,7 @@ class WarehouseCapacityLockService:
         session: Session,
         source_warehouse_id: uuid.UUID,
         target_warehouse_id: uuid.UUID,
-        volume_m3: Decimal | int | float | str,
+        volume_m3: QuantityLike,
         *,
         actor_id: uuid.UUID | None = None,
     ) -> tuple[Warehouse, Warehouse]:
@@ -278,6 +275,29 @@ class WarehouseCapacityLockService:
         )
         return source, target
 
+def _audit_capacity(
+    session: Session,
+    warehouse: Warehouse,
+    action: str,
+    delta: Decimal,
+    reason: str,
+    actor_id: uuid.UUID | None,
+) -> None:
+    session.add(
+        AuditEntry(
+            actor_id=actor_id,
+            entity_type="Warehouse",
+            entity_id=warehouse.id,
+            action=action,
+            payload={
+                "delta_m3": str(delta),
+                "used_capacity_m3": str(warehouse.used_capacity_m3),
+                "max_capacity_m3": str(warehouse.max_capacity_m3),
+                "reason": reason,
+            },
+        )
+    )
+
 
 class StockReservationLockService:
     """Transactional soft-lock reservation manager preventing double-allocation (REQ-FR-204)."""
@@ -287,7 +307,7 @@ class StockReservationLockService:
         session: Session,
         stock_item_id: uuid.UUID,
         shipment_item_id: uuid.UUID,
-        quantity: Decimal | int | float | str,
+        quantity: QuantityLike,
         *,
         actor_id: uuid.UUID | None = None,
         max_retries: int = DEFAULT_MAX_RETRIES,
@@ -295,80 +315,54 @@ class StockReservationLockService:
         """Atomically soft-lock ``quantity`` of a ``StockItem`` for a ``ShipmentItem``."""
         qty = _to_positive_decimal(quantity, "quantity")
 
-        for attempt in range(max_retries):
-            try:
-                item = session.execute(
-                    select(StockItem)
-                    .where(StockItem.id == stock_item_id)
-                    .with_for_update()
-                ).scalar_one_or_none()
-                if item is None:
-                    raise EntityNotFoundError(f"StockItem {stock_item_id} not found.")
-
-                if Decimal(item.reserved_quantity) + qty > Decimal(item.on_hand_quantity):
-                    raise InsufficientStockError(
-                        f"Insufficient stock for '{item.item_name}': "
-                        f"requested={qty}, available={item.available_quantity} "
-                        f"(on_hand={item.on_hand_quantity}, reserved={item.reserved_quantity})."
-                    )
-
-                upd = (
-                    update(StockItem)
-                    .where(
-                        StockItem.id == stock_item_id,
-                        StockItem.version == item.version,
-                        StockItem.reserved_quantity + qty <= StockItem.on_hand_quantity,
-                    )
-                    .values(
-                        reserved_quantity=StockItem.reserved_quantity + qty,
-                        version=StockItem.version + 1,
-                    )
+        def attempt_once() -> StockReservation | None:
+            item = _lock_row(session, StockItem, stock_item_id)
+            if Decimal(item.reserved_quantity) + qty > Decimal(item.on_hand_quantity):
+                raise InsufficientStockError(
+                    f"Insufficient stock for '{item.item_name}': "
+                    f"requested={qty}, available={item.available_quantity} "
+                    f"(on_hand={item.on_hand_quantity}, reserved={item.reserved_quantity})."
                 )
-                result = session.execute(upd)
-                if result.rowcount == 1:
-                    session.expire(item)
-                    reservation = StockReservation(
-                        stock_item_id=stock_item_id,
-                        shipment_item_id=shipment_item_id,
-                        quantity=qty,
-                        status="ACTIVE",
-                    )
-                    session.add(reservation)
-                    session.flush()
-                    session.add(
-                        AuditEntry(
-                            actor_id=actor_id,
-                            entity_type="StockReservation",
-                            entity_id=reservation.id,
-                            action="STOCK_RESERVED",
-                            payload={
-                                "stock_item_id": str(stock_item_id),
-                                "shipment_item_id": str(shipment_item_id),
-                                "quantity": str(qty),
-                            },
-                        )
-                    )
-                    return reservation
+            if not _versioned_update(
+                session,
+                item,
+                StockItem.reserved_quantity + qty <= StockItem.on_hand_quantity,
+                reserved_quantity=StockItem.reserved_quantity + qty,
+            ):
+                return None
+            reservation = StockReservation(
+                stock_item_id=stock_item_id,
+                shipment_item_id=shipment_item_id,
+                quantity=qty,
+                status="ACTIVE",
+            )
+            session.add(reservation)
+            session.flush()
+            _audit_reservation(
+                session,
+                reservation,
+                "STOCK_RESERVED",
+                {
+                    "stock_item_id": str(stock_item_id),
+                    "shipment_item_id": str(shipment_item_id),
+                    "quantity": str(qty),
+                },
+                actor_id,
+            )
+            return reservation
 
-                session.expire(item)
-                _sleep_backoff(attempt)
-            except OperationalError:
-                session.rollback()
-                if attempt == max_retries - 1:
-                    raise ConcurrencyConflictError(
-                        f"Lock contention while reserving StockItem {stock_item_id}."
-                    )
-                _sleep_backoff(attempt)
-
-        raise ConcurrencyConflictError(
-            f"Exceeded {max_retries} retries reserving StockItem {stock_item_id}."
+        return _retry_on_conflict(
+            session,
+            attempt_once,
+            action=f"reserving StockItem {stock_item_id}",
+            max_retries=max_retries,
         )
 
     @staticmethod
     def reserve_stock_batch(
         session: Session,
         shipment_item_id: uuid.UUID,
-        allocations: Sequence[tuple[uuid.UUID, Decimal | int | float | str]],
+        allocations: Sequence[tuple[uuid.UUID, QuantityLike]],
         *,
         actor_id: uuid.UUID | None = None,
     ) -> list[StockReservation]:
@@ -380,7 +374,7 @@ class StockReservationLockService:
         merged: dict[uuid.UUID, Decimal] = {}
         for item_id, raw_qty in allocations:
             qty = _to_positive_decimal(raw_qty, "quantity")
-            merged[item_id] = merged.get(item_id, Decimal("0")) + qty
+            merged[item_id] = merged.get(item_id, ZERO) + qty
 
         ordered_ids = sorted(merged.keys(), key=str)
         # Pre-lock all target rows in deterministic order on PostgreSQL.
@@ -412,20 +406,9 @@ class StockReservationLockService:
         actor_id: uuid.UUID | None = None,
     ) -> StockReservation:
         """Finalize an ACTIVE reservation upon physical dispatch/loading."""
-        reservation = session.execute(
-            select(StockReservation)
-            .where(StockReservation.id == reservation_id)
-            .with_for_update()
-        ).scalar_one_or_none()
-        if reservation is None:
-            raise EntityNotFoundError(f"StockReservation {reservation_id} not found.")
-        if reservation.status != "ACTIVE":
-            raise ConcurrencyConflictError(
-                f"StockReservation {reservation_id} is already {reservation.status}."
-            )
-
+        reservation = _lock_active_reservation(session, reservation_id)
         qty = Decimal(reservation.quantity)
-        upd = (
+        updated = session.execute(
             update(StockItem)
             .where(
                 StockItem.id == reservation.stock_item_id,
@@ -438,24 +421,11 @@ class StockReservationLockService:
                 version=StockItem.version + 1,
             )
         )
-        result = session.execute(upd)
-        if result.rowcount != 1:
+        if updated.rowcount != 1:
             raise ConcurrencyConflictError(
                 f"Failed to consume StockItem {reservation.stock_item_id} for reservation {reservation_id}."
             )
-
-        reservation.status = "CONSUMED"
-        session.add(
-            AuditEntry(
-                actor_id=actor_id,
-                entity_type="StockReservation",
-                entity_id=reservation.id,
-                action="STOCK_CONSUMED",
-                payload={"quantity": str(qty)},
-            )
-        )
-        session.flush()
-        return reservation
+        return _close_reservation(session, reservation, "CONSUMED", actor_id)
 
     @staticmethod
     def release_reservation(
@@ -465,20 +435,9 @@ class StockReservationLockService:
         actor_id: uuid.UUID | None = None,
     ) -> StockReservation:
         """Release an ACTIVE reservation back into available warehouse stock."""
-        reservation = session.execute(
-            select(StockReservation)
-            .where(StockReservation.id == reservation_id)
-            .with_for_update()
-        ).scalar_one_or_none()
-        if reservation is None:
-            raise EntityNotFoundError(f"StockReservation {reservation_id} not found.")
-        if reservation.status != "ACTIVE":
-            raise ConcurrencyConflictError(
-                f"StockReservation {reservation_id} is already {reservation.status}."
-            )
-
+        reservation = _lock_active_reservation(session, reservation_id)
         qty = Decimal(reservation.quantity)
-        upd = (
+        updated = session.execute(
             update(StockItem)
             .where(
                 StockItem.id == reservation.stock_item_id,
@@ -489,24 +448,52 @@ class StockReservationLockService:
                 version=StockItem.version + 1,
             )
         )
-        result = session.execute(upd)
-        if result.rowcount != 1:
+        if updated.rowcount != 1:
             raise ConcurrencyConflictError(
                 f"Failed to release StockItem {reservation.stock_item_id} for reservation {reservation_id}."
             )
+        return _close_reservation(session, reservation, "RELEASED", actor_id)
 
-        reservation.status = "RELEASED"
-        session.add(
-            AuditEntry(
-                actor_id=actor_id,
-                entity_type="StockReservation",
-                entity_id=reservation.id,
-                action="STOCK_RELEASED",
-                payload={"quantity": str(qty)},
-            )
+
+def _lock_active_reservation(session: Session, reservation_id: uuid.UUID) -> StockReservation:
+    reservation = _lock_row(session, StockReservation, reservation_id)
+    if reservation.status != "ACTIVE":
+        raise ConcurrencyConflictError(
+            f"StockReservation {reservation_id} is already {reservation.status}."
         )
-        session.flush()
-        return reservation
+    return reservation
+
+
+def _close_reservation(
+    session: Session,
+    reservation: StockReservation,
+    status: str,
+    actor_id: uuid.UUID | None,
+) -> StockReservation:
+    """Move a reservation to its terminal ``status`` and write the audit record."""
+    quantity = str(Decimal(reservation.quantity))
+    reservation.status = status
+    _audit_reservation(session, reservation, f"STOCK_{status}", {"quantity": quantity}, actor_id)
+    session.flush()
+    return reservation
+
+
+def _audit_reservation(
+    session: Session,
+    reservation: StockReservation,
+    action: str,
+    payload: dict[str, str],
+    actor_id: uuid.UUID | None,
+) -> None:
+    session.add(
+        AuditEntry(
+            actor_id=actor_id,
+            entity_type="StockReservation",
+            entity_id=reservation.id,
+            action=action,
+            payload=payload,
+        )
+    )
 
 
 class TimeSlotLockService:
@@ -521,55 +508,31 @@ class TimeSlotLockService:
         max_retries: int = DEFAULT_MAX_RETRIES,
     ) -> TimeSlot:
         """Atomically book ``count`` vehicle slots inside ``TimeSlot``."""
-        if count <= 0:
-            raise ValueError(f"count must be positive, got {count}")
+        _require_positive_count(count)
 
-        for attempt in range(max_retries):
-            try:
-                slot = session.execute(
-                    select(TimeSlot)
-                    .where(TimeSlot.id == time_slot_id)
-                    .with_for_update()
-                ).scalar_one_or_none()
-                if slot is None:
-                    raise EntityNotFoundError(f"TimeSlot {time_slot_id} not found.")
-
-                if slot.assigned_vehicles + count > slot.max_vehicles:
-                    raise SlotCapacityExceededError(
-                        f"TimeSlot {time_slot_id} is full: "
-                        f"assigned={slot.assigned_vehicles} + requested={count} "
-                        f"> max={slot.max_vehicles}."
-                    )
-
-                upd = (
-                    update(TimeSlot)
-                    .where(
-                        TimeSlot.id == time_slot_id,
-                        TimeSlot.version == slot.version,
-                        TimeSlot.assigned_vehicles + count <= TimeSlot.max_vehicles,
-                    )
-                    .values(
-                        assigned_vehicles=TimeSlot.assigned_vehicles + count,
-                        version=TimeSlot.version + 1,
-                    )
+        def attempt_once() -> TimeSlot | None:
+            slot = _lock_row(session, TimeSlot, time_slot_id)
+            if slot.assigned_vehicles + count > slot.max_vehicles:
+                raise SlotCapacityExceededError(
+                    f"TimeSlot {time_slot_id} is full: "
+                    f"assigned={slot.assigned_vehicles} + requested={count} "
+                    f"> max={slot.max_vehicles}."
                 )
-                if session.execute(upd).rowcount == 1:
-                    session.expire(slot)
-                    session.refresh(slot)
-                    return slot
+            if not _versioned_update(
+                session,
+                slot,
+                TimeSlot.assigned_vehicles + count <= TimeSlot.max_vehicles,
+                assigned_vehicles=TimeSlot.assigned_vehicles + count,
+            ):
+                return None
+            session.refresh(slot)
+            return slot
 
-                session.expire(slot)
-                _sleep_backoff(attempt)
-            except OperationalError:
-                session.rollback()
-                if attempt == max_retries - 1:
-                    raise ConcurrencyConflictError(
-                        f"Lock contention booking TimeSlot {time_slot_id}."
-                    )
-                _sleep_backoff(attempt)
-
-        raise ConcurrencyConflictError(
-            f"Exceeded {max_retries} retries booking TimeSlot {time_slot_id}."
+        return _retry_on_conflict(
+            session,
+            attempt_once,
+            action=f"booking TimeSlot {time_slot_id}",
+            max_retries=max_retries,
         )
 
     @staticmethod
@@ -580,47 +543,36 @@ class TimeSlotLockService:
         *,
         max_retries: int = DEFAULT_MAX_RETRIES,
     ) -> TimeSlot:
-        """Atomically release ``count`` vehicle slots from ``TimeSlot``."""
-        if count <= 0:
-            raise ValueError(f"count must be positive, got {count}")
+        """Atomically release ``count`` vehicle slots from ``TimeSlot``.
 
-        for attempt in range(max_retries):
-            slot = session.execute(
-                select(TimeSlot)
-                .where(TimeSlot.id == time_slot_id)
-                .with_for_update()
-            ).scalar_one_or_none()
-            if slot is None:
-                raise EntityNotFoundError(f"TimeSlot {time_slot_id} not found.")
+        Unlike booking, a driver ``OperationalError`` is left to the caller, so
+        this never rolls back work the caller already did in the transaction.
+        """
+        _require_positive_count(count)
 
+        def attempt_once() -> TimeSlot | None:
+            slot = _lock_row(session, TimeSlot, time_slot_id)
             if slot.assigned_vehicles < count:
                 raise SlotCapacityExceededError(
                     f"Cannot release {count} vehicles from TimeSlot {time_slot_id}: "
                     f"only {slot.assigned_vehicles} assigned."
                 )
+            if not _versioned_update(
+                session,
+                slot,
+                TimeSlot.assigned_vehicles - count >= 0,
+                assigned_vehicles=TimeSlot.assigned_vehicles - count,
+            ):
+                return None
+            session.refresh(slot)
+            return slot
 
-            upd = (
-                update(TimeSlot)
-                .where(
-                    TimeSlot.id == time_slot_id,
-                    TimeSlot.version == slot.version,
-                    TimeSlot.assigned_vehicles - count >= 0,
-                )
-                .values(
-                    assigned_vehicles=TimeSlot.assigned_vehicles - count,
-                    version=TimeSlot.version + 1,
-                )
-            )
-            if session.execute(upd).rowcount == 1:
-                session.expire(slot)
-                session.refresh(slot)
-                return slot
-
-            session.expire(slot)
-            _sleep_backoff(attempt)
-
-        raise ConcurrencyConflictError(
-            f"Exceeded {max_retries} retries releasing TimeSlot {time_slot_id}."
+        return _retry_on_conflict(
+            session,
+            attempt_once,
+            action=f"releasing TimeSlot {time_slot_id}",
+            max_retries=max_retries,
+            handle_lock_errors=False,
         )
 
 
@@ -631,120 +583,75 @@ class AidNeedLockService:
     def reserve_need(
         session: Session,
         aid_need_id: uuid.UUID,
-        quantity: Decimal | int | float | str,
+        quantity: QuantityLike,
         *,
         max_retries: int = DEFAULT_MAX_RETRIES,
     ) -> AidNeed:
         """Atomically reserve ``quantity`` against an ``AidNeed`` deficit."""
         qty = _to_positive_decimal(quantity, "quantity")
 
-        for attempt in range(max_retries):
-            try:
-                need = session.execute(
-                    select(AidNeed)
-                    .where(AidNeed.id == aid_need_id)
-                    .with_for_update()
-                ).scalar_one_or_none()
-                if need is None:
-                    raise EntityNotFoundError(f"AidNeed {aid_need_id} not found.")
-
-                projected = (
-                    Decimal(need.reserved_quantity)
-                    + Decimal(need.delivered_quantity)
-                    + qty
+        def attempt_once() -> AidNeed | None:
+            need = _lock_row(session, AidNeed, aid_need_id)
+            committed = Decimal(need.reserved_quantity) + Decimal(need.delivered_quantity)
+            if committed + qty > Decimal(need.required_quantity):
+                raise NeedAllocationExceededError(
+                    f"AidNeed '{need.item_name}' over-allocated: "
+                    f"reserved={need.reserved_quantity} + delivered={need.delivered_quantity} "
+                    f"+ requested={qty} > required={need.required_quantity}."
                 )
-                if projected > Decimal(need.required_quantity):
-                    raise NeedAllocationExceededError(
-                        f"AidNeed '{need.item_name}' over-allocated: "
-                        f"reserved={need.reserved_quantity} + delivered={need.delivered_quantity} "
-                        f"+ requested={qty} > required={need.required_quantity}."
-                    )
+            if not _versioned_update(
+                session,
+                need,
+                AidNeed.reserved_quantity + AidNeed.delivered_quantity + qty
+                <= AidNeed.required_quantity,
+                reserved_quantity=AidNeed.reserved_quantity + qty,
+            ):
+                return None
+            session.refresh(need)
+            return need
 
-                upd = (
-                    update(AidNeed)
-                    .where(
-                        AidNeed.id == aid_need_id,
-                        AidNeed.version == need.version,
-                        AidNeed.reserved_quantity + AidNeed.delivered_quantity + qty
-                        <= AidNeed.required_quantity,
-                    )
-                    .values(
-                        reserved_quantity=AidNeed.reserved_quantity + qty,
-                        version=AidNeed.version + 1,
-                    )
-                )
-                if session.execute(upd).rowcount == 1:
-                    session.expire(need)
-                    session.refresh(need)
-                    return need
-
-                session.expire(need)
-                _sleep_backoff(attempt)
-            except OperationalError:
-                session.rollback()
-                if attempt == max_retries - 1:
-                    raise ConcurrencyConflictError(
-                        f"Lock contention reserving AidNeed {aid_need_id}."
-                    )
-                _sleep_backoff(attempt)
-
-        raise ConcurrencyConflictError(
-            f"Exceeded {max_retries} retries reserving AidNeed {aid_need_id}."
+        return _retry_on_conflict(
+            session,
+            attempt_once,
+            action=f"reserving AidNeed {aid_need_id}",
+            max_retries=max_retries,
         )
 
     @staticmethod
     def confirm_delivery(
         session: Session,
         aid_need_id: uuid.UUID,
-        reserved_consumed: Decimal | int | float | str,
-        actual_delivered: Decimal | int | float | str,
+        reserved_consumed: QuantityLike,
+        actual_delivered: QuantityLike,
     ) -> AidNeed:
         """Atomically convert reserved need quantity into delivered quantity."""
         res_qty = _to_positive_decimal(reserved_consumed, "reserved_consumed")
         deliv_qty = _to_positive_decimal(actual_delivered, "actual_delivered")
 
-        need = session.execute(
-            select(AidNeed).where(AidNeed.id == aid_need_id).with_for_update()
-        ).scalar_one_or_none()
-        if need is None:
-            raise EntityNotFoundError(f"AidNeed {aid_need_id} not found.")
-
+        need = _lock_row(session, AidNeed, aid_need_id)
         if Decimal(need.reserved_quantity) < res_qty:
             raise NeedAllocationExceededError(
                 f"Cannot consume {res_qty} reserved from AidNeed {aid_need_id}: "
                 f"only {need.reserved_quantity} reserved."
             )
-        new_total = (
-            Decimal(need.reserved_quantity)
-            - res_qty
-            + Decimal(need.delivered_quantity)
-            + deliv_qty
-        )
-        if new_total > Decimal(need.required_quantity):
+        remaining_reserved = Decimal(need.reserved_quantity) - res_qty
+        total_delivered = Decimal(need.delivered_quantity) + deliv_qty
+        if remaining_reserved + total_delivered > Decimal(need.required_quantity):
             raise NeedAllocationExceededError(
                 f"Actual delivery {deliv_qty} exceeds required quantity {need.required_quantity}."
             )
 
-        upd = (
-            update(AidNeed)
-            .where(
-                AidNeed.id == aid_need_id,
-                AidNeed.version == need.version,
-                AidNeed.reserved_quantity >= res_qty,
-                (AidNeed.reserved_quantity - res_qty)
-                + (AidNeed.delivered_quantity + deliv_qty)
-                <= AidNeed.required_quantity,
-            )
-            .values(
-                reserved_quantity=AidNeed.reserved_quantity - res_qty,
-                delivered_quantity=AidNeed.delivered_quantity + deliv_qty,
-                version=AidNeed.version + 1,
-            )
-        )
-        if session.execute(upd).rowcount != 1:
+        if not _versioned_update(
+            session,
+            need,
+            AidNeed.reserved_quantity >= res_qty,
+            (AidNeed.reserved_quantity - res_qty) + (AidNeed.delivered_quantity + deliv_qty)
+            <= AidNeed.required_quantity,
+            reserved_quantity=AidNeed.reserved_quantity - res_qty,
+            delivered_quantity=AidNeed.delivered_quantity + deliv_qty,
+        ):
             raise ConcurrencyConflictError(
                 f"Concurrent update prevented delivery confirmation for AidNeed {aid_need_id}."
             )
-        session.expire(need)
         session.refresh(need)
         return need
