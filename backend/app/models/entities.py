@@ -126,6 +126,13 @@ class UserAccount(Base):
         default=utcnow,
         server_default=func.now(),
     )
+    password_hash: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    tc_kimlik_hash: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True, unique=True
+    )
+    contact_phone_encrypted: Mapped[Optional[bytes]] = mapped_column(
+        LargeBinary, nullable=True
+    )
 
     vehicles: Mapped[list[Vehicle]] = relationship(
         back_populates="carrier", passive_deletes=True

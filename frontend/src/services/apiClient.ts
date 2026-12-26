@@ -6,21 +6,35 @@ import type {
   AidRequestListOut,
   AidRequestReviewInput,
   AidRequestTrackingOut,
+  AuditEntryResponse,
+  AuditLogListResponse,
+  CapacityMutationRequest,
+  CapacityMutationResponse,
   CurrentUser,
   DispatchCreateRequest,
   DispatchListResponse,
   DispatchResponse,
   GeoJSONFeature,
+  InventoryAlertItem,
+  InventoryAlertsResponse,
   MapLayersResponse,
   MissionStatusUpdateRequest,
+  TimeSlotListResponse,
+  TimeSlotResponse,
   TokenRequest,
   TokenResponse,
+  VehicleListResponse,
+  VehicleResponse,
+  WarehouseCapacityResponse,
   WarehouseListResponse,
 } from '../types/api';
 import {
   DEMO_PASSWORD,
+  INITIAL_SEEDED_AUDIT_LOGS,
   INITIAL_SEEDED_DISPATCHES,
+  INITIAL_SEEDED_INVENTORY_ALERTS,
   INITIAL_SEEDED_REQUESTS,
+  SEEDED_TIME_SLOTS,
   SEEDED_USERS,
   SEEDED_VEHICLES,
   SEEDED_WAREHOUSES,
@@ -29,8 +43,10 @@ import {
 import { calculateTriagePreview, getCategoryMeta, priorityToBand } from '../utils/triage';
 import {
   canCreateDispatch,
+  canMutateWarehouseCapacity,
   canReviewRequests,
   canUpdateMissionStatus,
+  canViewAuditLogs,
   validateTcKimlikNo,
 } from '../utils/rbac';
 
@@ -46,6 +62,62 @@ export interface CitizenRegisterInput {
   password: string;
 }
 
+export interface AuditLogQueryParams {
+  page?: number;
+  page_size?: number;
+  action?: string;
+  entity_type?: string;
+  sort_order?: 'asc' | 'desc';
+}
+
+type LiveFetchResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; networkError: boolean; status?: number; message: string };
+
+function generateLocalId(prefix: string): string {
+  return typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${prefix}-${Date.now()}`;
+}
+
+function mapSeededVehicles(): VehicleResponse[] {
+  return SEEDED_VEHICLES.map((v) => ({
+    id: v.id,
+    plate: v.plate,
+    license_plate: v.plate,
+    vehicle_type: v.vehicle_type,
+    capacity_kg: Math.round(v.capacity_m3 * 250),
+    capacity_m3: v.capacity_m3,
+    carrier_id: v.carrier_id,
+    carrier_name: v.carrier_name,
+    active_mission_id: null,
+    is_available: true,
+  }));
+}
+
+function mapSeededTimeSlots(): TimeSlotResponse[] {
+  const baseDate = new Date();
+  baseDate.setMinutes(0, 0, 0);
+  return SEEDED_TIME_SLOTS.map((s) => {
+    const start = new Date(baseDate.getTime() + 60 * 60 * 1000);
+    const end = new Date(start.getTime() + 4 * 60 * 60 * 1000);
+    return {
+      id: s.id,
+      zone_id: s.zone_id,
+      zone_name: s.zone_name,
+      zone_status: 'ACTIVE',
+      starts_at: start.toISOString(),
+      ends_at: end.toISOString(),
+      max_vehicles: s.max_vehicles,
+      assigned_vehicles: Math.max(0, s.max_vehicles - s.available_slots),
+      available_slots: s.available_slots,
+      has_capacity: s.available_slots > 0,
+      label: s.label,
+      version: 1,
+    };
+  });
+}
+
 class AflosApiClient {
   private token: string | null = null;
   private mode: BackendConnectionMode = 'demo';
@@ -57,7 +129,11 @@ class AflosApiClient {
   );
   private demoRequests: AidRequestDetailOut[] = structuredClone(INITIAL_SEEDED_REQUESTS);
   private demoDispatches: DispatchResponse[] = structuredClone(INITIAL_SEEDED_DISPATCHES);
-  private demoWarehouses = structuredClone(SEEDED_WAREHOUSES);
+  private demoWarehouses: WarehouseCapacityResponse[] = structuredClone(SEEDED_WAREHOUSES);
+  private demoAuditLogs: AuditEntryResponse[] = structuredClone(INITIAL_SEEDED_AUDIT_LOGS);
+  private demoInventoryAlerts: InventoryAlertItem[] = structuredClone(
+    INITIAL_SEEDED_INVENTORY_ALERTS
+  );
 
   constructor() {
     try {
@@ -109,6 +185,8 @@ class AflosApiClient {
     this.demoRequests = structuredClone(INITIAL_SEEDED_REQUESTS);
     this.demoDispatches = structuredClone(INITIAL_SEEDED_DISPATCHES);
     this.demoWarehouses = structuredClone(SEEDED_WAREHOUSES);
+    this.demoAuditLogs = structuredClone(INITIAL_SEEDED_AUDIT_LOGS);
+    this.demoInventoryAlerts = structuredClone(INITIAL_SEEDED_INVENTORY_ALERTS);
   }
 
   private getDemoCurrentUser(): CurrentUser | null {
@@ -119,6 +197,28 @@ class AflosApiClient {
     } catch {
       return null;
     }
+  }
+
+  private recordDemoAudit(
+    entityType: string,
+    entityId: string,
+    action: string,
+    payload: Record<string, unknown>,
+    explicitActor?: CurrentUser | null
+  ): void {
+    const actor = explicitActor ?? this.getDemoCurrentUser();
+    const entry: AuditEntryResponse = {
+      id: generateLocalId('audit'),
+      actor_id: actor?.id ?? null,
+      actor_name: actor?.full_name ?? 'Sistem',
+      actor_role: actor?.role ?? null,
+      entity_type: entityType,
+      entity_id: entityId,
+      action,
+      occurred_at: new Date().toISOString(),
+      payload,
+    };
+    this.demoAuditLogs = [entry, ...this.demoAuditLogs];
   }
 
   private buildUrl(path: string): string {
@@ -155,10 +255,35 @@ class AflosApiClient {
     return 'demo';
   }
 
-  private async tryLiveFetch<T>(
-    path: string,
-    init?: RequestInit
-  ): Promise<{ ok: true; data: T } | { ok: false; networkError: boolean; message: string }> {
+  private async extractErrorMessage(res: Response): Promise<{
+    message: string;
+    isStructured: boolean;
+  }> {
+    const contentType = res.headers.get('content-type') ?? '';
+    let message = `HTTP ${res.status}`;
+    let isStructured = false;
+    if (!contentType.includes('application/json')) {
+      return { message, isStructured };
+    }
+    try {
+      const errJson = await res.json();
+      if (typeof errJson?.error?.message === 'string') {
+        message = errJson.error.message;
+        isStructured = true;
+      } else if (typeof errJson?.detail === 'string') {
+        message = errJson.detail;
+        isStructured = true;
+      } else if (Array.isArray(errJson?.detail) && errJson.detail[0]?.msg) {
+        message = String(errJson.detail[0].msg);
+        isStructured = true;
+      }
+    } catch {
+      // ignore non-JSON body
+    }
+    return { message, isStructured };
+  }
+
+  private async tryLiveFetch<T>(path: string, init?: RequestInit): Promise<LiveFetchResult<T>> {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 2500);
@@ -170,25 +295,12 @@ class AflosApiClient {
       clearTimeout(timeout);
 
       if (!res.ok) {
-        const contentType = res.headers.get('content-type') ?? '';
-        let message = `HTTP ${res.status}`;
-        let isStructuredFastApiError = false;
-        if (contentType.includes('application/json')) {
-          try {
-            const errJson = await res.json();
-            if (errJson?.error?.message || errJson?.detail) {
-              message = errJson?.error?.message || errJson?.detail;
-              isStructuredFastApiError = true;
-            }
-          } catch {
-            // ignore non-JSON body
-          }
-        }
-        if (res.status >= 500 && !isStructuredFastApiError) {
+        const { message, isStructured } = await this.extractErrorMessage(res);
+        if (res.status >= 500 && !isStructured) {
           this.setMode('demo');
-          return { ok: false, networkError: true, message: 'Sunucu çevrimdışı' };
+          return { ok: false, networkError: true, status: res.status, message: 'Sunucu çevrimdışı' };
         }
-        return { ok: false, networkError: false, message };
+        return { ok: false, networkError: false, status: res.status, message };
       }
 
       const data = (await res.json()) as T;
@@ -242,6 +354,24 @@ class AflosApiClient {
       throw new Error('Parola en az 6 karakter olmalıdır.');
     }
 
+    const live = await this.tryLiveFetch<TokenResponse>('/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        full_name: payload.full_name.trim(),
+        tc_kimlik_no: payload.tc_kimlik_no.trim(),
+        phone: payload.phone.trim() || undefined,
+        email: payload.email.trim().toLowerCase(),
+        password: payload.password,
+      }),
+    });
+    if (live.ok) {
+      this.setAccessToken(live.data.access_token);
+      return live.data;
+    }
+    if (!live.networkError && live.status !== 404) {
+      throw new Error(live.message);
+    }
+
     const emailKey = payload.email.trim().toLowerCase();
     const existing = this.demoUsers.find((u) => u.email?.toLowerCase() === emailKey);
     if (existing) {
@@ -249,13 +379,20 @@ class AflosApiClient {
     }
 
     const newUser: CurrentUser = {
-      id: crypto.randomUUID ? crypto.randomUUID() : `citizen-${Date.now()}`,
+      id: generateLocalId('citizen'),
       full_name: payload.full_name.trim(),
       email: emailKey,
       role: 'REPORTER',
     };
     this.demoUsers = [...this.demoUsers, newUser];
     this.demoPasswords.set(emailKey, payload.password);
+    this.recordDemoAudit(
+      'UserAccount',
+      newUser.id,
+      'CITIZEN_REGISTERED',
+      { role: 'REPORTER', tc_algorithm_verified: true },
+      newUser
+    );
 
     const demoToken = `demo-jwt.${btoa(
       JSON.stringify({ sub: newUser.id, role: newUser.role, email: newUser.email })
@@ -290,7 +427,7 @@ class AflosApiClient {
       throw new Error(live.message);
     }
 
-    const id = crypto.randomUUID ? crypto.randomUUID() : `req-${Date.now()}`;
+    const id = generateLocalId('req');
     const randomHex = Math.random().toString(16).slice(2, 10).toUpperCase();
     const tracking_code = `AFLOS-TRK-${randomHex}`;
     const triage = calculateTriagePreview({
@@ -302,34 +439,8 @@ class AflosApiClient {
       severe_weather: payload.severe_weather,
     });
 
-    let nearestZone = SEEDED_ZONES[0];
-    let minDist = Infinity;
-    for (const z of SEEDED_ZONES) {
-      const dist = Math.hypot(z.latitude - payload.latitude, z.longitude - payload.longitude);
-      if (dist < minDist) {
-        minDist = dist;
-        nearestZone = z;
-      }
-    }
-
-    let duplicate_cluster: AidRequestCreatedReceipt['duplicate_cluster'] = null;
-    for (const existing of this.demoRequests) {
-      const dLat = (existing.latitude - payload.latitude) * 111320;
-      const dLng =
-        (existing.longitude - payload.longitude) *
-        111320 *
-        Math.cos((payload.latitude * Math.PI) / 180);
-      const distMeters = Math.hypot(dLat, dLng);
-      if (distMeters <= 50 && existing.category === payload.category) {
-        duplicate_cluster = {
-          is_duplicate_cluster: true,
-          primary_request_id: existing.id,
-          distance_meters: Math.round(distMeters * 10) / 10,
-          confidence_score: 0.92,
-        };
-        break;
-      }
-    }
+    const nearestZone = this.findNearestSeedZone(payload.latitude, payload.longitude);
+    const duplicate_cluster = this.detectDemoDuplicate(payload);
 
     const meta = getCategoryMeta(payload.category);
     const items =
@@ -379,6 +490,11 @@ class AflosApiClient {
     };
 
     this.demoRequests = [createdDetail, ...this.demoRequests];
+    this.recordDemoAudit('AidRequest', id, 'REQUEST_CREATED', {
+      tracking_code,
+      category: payload.category,
+      affected_people: payload.affected_people,
+    });
 
     return {
       id,
@@ -392,6 +508,41 @@ class AflosApiClient {
       duplicate_cluster,
       submitted_at,
     };
+  }
+
+  private findNearestSeedZone(latitude: number, longitude: number) {
+    let nearestZone = SEEDED_ZONES[0];
+    let minDist = Infinity;
+    for (const z of SEEDED_ZONES) {
+      const dist = Math.hypot(z.latitude - latitude, z.longitude - longitude);
+      if (dist < minDist) {
+        minDist = dist;
+        nearestZone = z;
+      }
+    }
+    return nearestZone;
+  }
+
+  private detectDemoDuplicate(
+    payload: AidRequestCreateInput
+  ): AidRequestCreatedReceipt['duplicate_cluster'] {
+    for (const existing of this.demoRequests) {
+      const dLat = (existing.latitude - payload.latitude) * 111320;
+      const dLng =
+        (existing.longitude - payload.longitude) *
+        111320 *
+        Math.cos((payload.latitude * Math.PI) / 180);
+      const distMeters = Math.hypot(dLat, dLng);
+      if (distMeters <= 50 && existing.category === payload.category) {
+        return {
+          is_duplicate_cluster: true,
+          primary_request_id: existing.id,
+          distance_meters: Math.round(distMeters * 10) / 10,
+          confidence_score: 0.92,
+        };
+      }
+    }
+    return null;
   }
 
   public async trackRequest(trackingCode: string): Promise<AidRequestTrackingOut> {
@@ -442,12 +593,15 @@ class AflosApiClient {
     let items = [...this.demoRequests];
     if (params?.category) items = items.filter((r) => r.category === params.category);
     if (params?.review_status) items = items.filter((r) => r.review_status === params.review_status);
-    if (params?.lifecycle_state)
+    if (params?.lifecycle_state) {
       items = items.filter((r) => r.lifecycle_state === params.lifecycle_state);
+    }
 
-    items.sort((a, b) => (b.triage?.priority_score ?? 0) - (a.triage?.priority_score ?? 0));
+    const sorted = [...items].sort(
+      (a, b) => (b.triage?.priority_score ?? 0) - (a.triage?.priority_score ?? 0)
+    );
 
-    return { items, page: 1, page_size: 50, total: items.length };
+    return { items: sorted, page: 1, page_size: 50, total: sorted.length };
   }
 
   public async reviewAidRequest(
@@ -479,6 +633,10 @@ class AflosApiClient {
       lifecycle_state: payload.decision === 'VERIFIED' ? 'VERIFIED' : 'REJECTED',
     };
     this.demoRequests[idx] = updated;
+    this.recordDemoAudit('AidRequest', requestId, 'REQUEST_REVIEWED', {
+      decision: payload.decision,
+      tracking_code: updated.tracking_code,
+    });
     return updated;
   }
 
@@ -499,6 +657,15 @@ class AflosApiClient {
     const live = await this.tryLiveFetch<MapLayersResponse>(`/api/v1/map/layers?${qs.toString()}`);
     if (live.ok) return live.data;
 
+    return this.buildDemoMapLayers(params);
+  }
+
+  private buildDemoMapLayers(params?: {
+    layers?: string;
+    category?: AidCategory | '';
+    min_priority?: number;
+    privacy_blur?: boolean;
+  }): MapLayersResponse {
     const selectedLayers = new Set((params?.layers ?? 'requests,warehouses,zones').split(','));
     const features: GeoJSONFeature[] = [];
 
@@ -620,7 +787,6 @@ class AflosApiClient {
 
     const actor = this.getDemoCurrentUser();
     let items = [...this.demoDispatches];
-    // Strict RBAC parity with backend dispatch.py: CARRIER callers only see their own assigned missions
     if (actor && actor.role === 'CARRIER') {
       items = items.filter((d) => d.carrier_id === actor.id);
     }
@@ -650,7 +816,7 @@ class AflosApiClient {
 
     const now = new Date().toISOString();
     const newDispatch: DispatchResponse = {
-      id: crypto.randomUUID ? crypto.randomUUID() : `dsp-${Date.now()}`,
+      id: generateLocalId('dsp'),
       carrier_id: payload.carrier_id ?? vehicle.carrier_id,
       vehicle_id: vehicle.id,
       vehicle_plate: vehicle.plate,
@@ -659,7 +825,7 @@ class AflosApiClient {
       target_zone_name: zone.name,
       time_slot_id: payload.time_slot_id,
       source_warehouse_id: warehouse?.id ?? null,
-      source_warehouse_name: warehouse?.name ?? 'Hatay İskenderun Bölge Ana Deposu',
+      source_warehouse_name: warehouse?.name ?? 'Hatay Antakya Saha Deposu',
       aid_request_id: payload.aid_request_id ?? null,
       status: 'ASSIGNED',
       note: linkedReq
@@ -669,11 +835,11 @@ class AflosApiClient {
       updated_at: now,
       items: linkedReq
         ? linkedReq.items.map((it) => ({
-            id: `shp-${Date.now()}`,
+            id: generateLocalId('shp'),
             aid_need_id: it.id,
             pledged_quantity: it.quantity,
             actual_delivered_quantity: null,
-            reservation_ids: [`res-${Date.now()}`],
+            reservation_ids: [generateLocalId('res')],
             item_name: it.item_name,
             unit: it.unit,
           }))
@@ -685,6 +851,10 @@ class AflosApiClient {
       linkedReq.lifecycle_state = 'DISPATCHED';
       linkedReq.review_status = 'VERIFIED';
     }
+    this.recordDemoAudit('DispatchMission', newDispatch.id, 'DISPATCH_CREATED', {
+      vehicle_plate: vehicle.plate,
+      target_zone: zone.name,
+    });
 
     return newDispatch;
   }
@@ -737,6 +907,10 @@ class AflosApiClient {
       const req = this.demoRequests.find((r) => r.id === existing.aid_request_id);
       if (req) req.lifecycle_state = 'DELIVERED';
     }
+    this.recordDemoAudit('DispatchMission', missionId, 'MISSION_STATUS_UPDATED', {
+      status: payload.status,
+      proof_method: payload.proof_method,
+    });
 
     return updated;
   }
@@ -748,6 +922,246 @@ class AflosApiClient {
     return {
       items: this.demoWarehouses,
       total: this.demoWarehouses.length,
+    };
+  }
+
+  public async reserveWarehouseCapacity(
+    warehouseId: string,
+    payload: CapacityMutationRequest
+  ): Promise<CapacityMutationResponse> {
+    const body = {
+      volume_m3: Number(payload.volume_m3),
+      reason: payload.reason?.trim() || 'Kargo Kabulü',
+    };
+    const live = await this.tryLiveFetch<CapacityMutationResponse>(
+      `/api/v1/warehouses/${warehouseId}/capacity/reserve`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }
+    );
+    if (live.ok) return live.data;
+    if (!live.networkError) {
+      throw new Error(live.message);
+    }
+
+    return this.mutateDemoWarehouseCapacity(warehouseId, body.volume_m3, body.reason, 'RESERVE');
+  }
+
+  public async releaseWarehouseCapacity(
+    warehouseId: string,
+    payload: CapacityMutationRequest
+  ): Promise<CapacityMutationResponse> {
+    const body = {
+      volume_m3: Number(payload.volume_m3),
+      reason: payload.reason?.trim() || 'Sevkiyat Çıkışı',
+    };
+    const live = await this.tryLiveFetch<CapacityMutationResponse>(
+      `/api/v1/warehouses/${warehouseId}/capacity/release`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }
+    );
+    if (live.ok) return live.data;
+    if (!live.networkError) {
+      throw new Error(live.message);
+    }
+
+    return this.mutateDemoWarehouseCapacity(warehouseId, body.volume_m3, body.reason, 'RELEASE');
+  }
+
+  private mutateDemoWarehouseCapacity(
+    warehouseId: string,
+    volumeM3: number,
+    reason: string,
+    action: 'RESERVE' | 'RELEASE'
+  ): CapacityMutationResponse {
+    const actor = this.getDemoCurrentUser();
+    if (actor && !canMutateWarehouseCapacity(actor.role)) {
+      throw new Error('Depo kapasitesi güncelleme yetkiniz bulunmamaktadır.');
+    }
+    if (!Number.isFinite(volumeM3) || volumeM3 <= 0) {
+      throw new Error('Hacim miktarı sıfırdan büyük olmalıdır.');
+    }
+
+    const idx = this.demoWarehouses.findIndex((w) => w.id === warehouseId);
+    if (idx === -1) throw new Error('Depo bulunamadı.');
+
+    const wh = this.demoWarehouses[idx];
+    const nextUsed =
+      action === 'RESERVE'
+        ? Math.round((wh.used_capacity_m3 + volumeM3) * 100) / 100
+        : Math.round((wh.used_capacity_m3 - volumeM3) * 100) / 100;
+
+    if (action === 'RESERVE' && nextUsed > wh.max_capacity_m3) {
+      throw new Error(
+        `Depo kapasitesi aşıldı. Maksimum boş alan ${wh.available_capacity_m3} m³.`
+      );
+    }
+    if (action === 'RELEASE' && nextUsed < 0) {
+      throw new Error(
+        `Serbest bırakılacak hacim kullanılan miktardan fazla olamaz · mevcut ${wh.used_capacity_m3} m³.`
+      );
+    }
+
+    const nextAvailable = Math.round((wh.max_capacity_m3 - nextUsed) * 100) / 100;
+    const nextPercent =
+      wh.max_capacity_m3 > 0 ? Math.round((nextUsed / wh.max_capacity_m3) * 1000) / 10 : 0;
+
+    const updated: WarehouseCapacityResponse = {
+      ...wh,
+      used_capacity_m3: nextUsed,
+      available_capacity_m3: nextAvailable,
+      occupancy_percent: nextPercent,
+      version: wh.version + 1,
+    };
+    this.demoWarehouses[idx] = updated;
+
+    this.recordDemoAudit(
+      'Warehouse',
+      wh.id,
+      action === 'RESERVE' ? 'CAPACITY_RESERVED' : 'CAPACITY_RELEASED',
+      { warehouse: wh.name, delta_m3: volumeM3, reason }
+    );
+
+    return {
+      status: 'APPROVED',
+      action,
+      delta_m3: action === 'RESERVE' ? volumeM3 : -volumeM3,
+      warehouse: updated,
+      actor_id: actor?.id ?? SEEDED_USERS[3].id,
+      actor_role: actor?.role ?? 'WAREHOUSE_STAFF',
+    };
+  }
+
+  public async listVehicles(params?: {
+    available_only?: boolean;
+    vehicle_type?: string;
+  }): Promise<VehicleListResponse> {
+    const qs = new URLSearchParams();
+    if (params?.available_only) qs.set('available_only', 'true');
+    if (params?.vehicle_type) qs.set('vehicle_type', params.vehicle_type);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+
+    const live = await this.tryLiveFetch<VehicleListResponse>(`/api/v1/vehicles${suffix}`);
+    if (live.ok) return live.data;
+
+    let items = mapSeededVehicles();
+    if (params?.vehicle_type) {
+      items = items.filter((v) => v.vehicle_type === params.vehicle_type);
+    }
+    return { items, total: items.length };
+  }
+
+  public async listTimeSlots(params?: {
+    zone_id?: string;
+    available_only?: boolean;
+  }): Promise<TimeSlotListResponse> {
+    const qs = new URLSearchParams();
+    if (params?.zone_id) qs.set('zone_id', params.zone_id);
+    if (params?.available_only) qs.set('available_only', 'true');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+
+    const live = await this.tryLiveFetch<TimeSlotListResponse>(`/api/v1/time-slots${suffix}`);
+    if (live.ok) return live.data;
+
+    let items = mapSeededTimeSlots();
+    if (params?.zone_id) {
+      items = items.filter((s) => s.zone_id === params.zone_id);
+    }
+    if (params?.available_only) {
+      items = items.filter((s) => s.has_capacity);
+    }
+    return { items, total: items.length };
+  }
+
+  public async listInventoryAlerts(params?: {
+    warehouse_id?: string;
+    zone_id?: string;
+    category?: AidCategory | '';
+  }): Promise<InventoryAlertsResponse> {
+    const qs = new URLSearchParams();
+    if (params?.warehouse_id) qs.set('warehouse_id', params.warehouse_id);
+    if (params?.zone_id) qs.set('zone_id', params.zone_id);
+    if (params?.category) qs.set('category', params.category);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+
+    const live = await this.tryLiveFetch<InventoryAlertsResponse>(
+      `/api/v1/inventory/alerts${suffix}`
+    );
+    if (live.ok) return live.data;
+
+    let items = [...this.demoInventoryAlerts];
+    if (params?.warehouse_id) {
+      items = items.filter((i) => i.warehouse_id === params.warehouse_id);
+    }
+    if (params?.zone_id) {
+      items = items.filter((i) => i.zone_id === params.zone_id);
+    }
+    if (params?.category) {
+      items = items.filter((i) => i.category === params.category);
+    }
+
+    const warehouseIds = new Set(items.map((i) => i.warehouse_id));
+    return {
+      generated_at: new Date().toISOString(),
+      threshold_percent: 20.0,
+      total_evaluated_items: 18,
+      critical_alerts_count: items.filter((i) => i.severity !== 'WARNING').length,
+      affected_warehouses_count: warehouseIds.size,
+      items,
+      total: items.length,
+    };
+  }
+
+  public async listAuditLogs(params?: AuditLogQueryParams): Promise<AuditLogListResponse> {
+    const page = Math.max(1, params?.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, params?.page_size ?? 20));
+    const sortOrder = params?.sort_order ?? 'desc';
+
+    const qs = new URLSearchParams();
+    qs.set('page', String(page));
+    qs.set('page_size', String(pageSize));
+    qs.set('sort_order', sortOrder);
+    if (params?.action) qs.set('action', params.action);
+    if (params?.entity_type) qs.set('entity_type', params.entity_type);
+
+    const live = await this.tryLiveFetch<AuditLogListResponse>(
+      `/api/v1/admin/audit-logs?${qs.toString()}`
+    );
+    if (live.ok) return live.data;
+    if (!live.networkError) {
+      throw new Error(live.message);
+    }
+
+    const actor = this.getDemoCurrentUser();
+    if (actor && !canViewAuditLogs(actor.role)) {
+      throw new Error('Denetim kayıtlarını görüntülemek için Sistem Yöneticisi yetkisi gereklidir.');
+    }
+
+    let items = [...this.demoAuditLogs];
+    if (params?.action) {
+      items = items.filter((e) => e.action === params.action);
+    }
+    if (params?.entity_type) {
+      items = items.filter((e) => e.entity_type === params.entity_type);
+    }
+    items.sort((a, b) => {
+      const diff = new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime();
+      return sortOrder === 'asc' ? diff : -diff;
+    });
+
+    const total = items.length;
+    const startIdx = (page - 1) * pageSize;
+    const paged = items.slice(startIdx, startIdx + pageSize);
+
+    return {
+      items: paged,
+      page,
+      page_size: pageSize,
+      total,
+      has_more: startIdx + pageSize < total,
     };
   }
 }
