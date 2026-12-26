@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.services.audit_service import AuditLogFilter, AuditService
 from app.services.dispatch_service import DispatchService
+from app.services.inventory_alert_service import InventoryAlertService
 from app.services.time_slot_service import TimeSlotService
 from app.services.triage import DuplicateMatch, TriageResult, TriageService
 from app.services.vehicle_service import VehicleService
@@ -14,6 +15,7 @@ __all__ = [
     "AuditService",
     "DispatchService",
     "DuplicateMatch",
+    "InventoryAlertService",
     "TimeSlotService",
     "TriageResult",
     "TriageService",

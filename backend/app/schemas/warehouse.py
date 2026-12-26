@@ -39,6 +39,7 @@ class WarehouseCapacityResponse(BaseModel):
 
     id: uuid.UUID
     zone_id: Optional[uuid.UUID] = None
+    zone_name: Optional[str] = None
     name: str
     tier: str
     latitude: Decimal
@@ -48,6 +49,8 @@ class WarehouseCapacityResponse(BaseModel):
     available_capacity_m3: Decimal
     occupancy_percent: float
     version: int
+    low_stock_alerts: list[str] = Field(default_factory=list)
+    categories_present: list[str] = Field(default_factory=list)
 
 
 class WarehouseListResponse(BaseModel):

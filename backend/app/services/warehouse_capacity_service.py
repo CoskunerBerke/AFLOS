@@ -6,11 +6,11 @@ import uuid
 from decimal import Decimal
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.db.integrity import EntityNotFoundError
 from app.db.locks import WarehouseCapacityLockService
-from app.models.entities import UserAccount, Warehouse
+from app.models.entities import AidZone, UserAccount, Warehouse
 from app.schemas.warehouse import (
     CapacityMutationRequest,
     CapacityMutationResponse,
@@ -19,6 +19,7 @@ from app.schemas.warehouse import (
     WarehouseCapacityResponse,
     WarehouseListResponse,
 )
+from app.services.inventory_alert_service import InventoryAlertService
 
 
 class WarehouseCapacityService:
@@ -26,9 +27,21 @@ class WarehouseCapacityService:
 
     @staticmethod
     def _to_warehouse_response(wh: Warehouse) -> WarehouseCapacityResponse:
+        zone_needs = wh.zone.aid_needs if wh.zone is not None else ()
+        categories = sorted(
+            {
+                item.category
+                for item in wh.stock_items
+                if item.available_quantity > 0
+            }
+        )
+        low_stock_labels = InventoryAlertService.build_warehouse_alert_labels(
+            wh, zone_needs
+        )
         return WarehouseCapacityResponse(
             id=wh.id,
             zone_id=wh.zone_id,
+            zone_name=wh.zone.name if wh.zone is not None else None,
             name=wh.name,
             tier=wh.tier,
             latitude=Decimal(wh.latitude),
@@ -38,13 +51,22 @@ class WarehouseCapacityService:
             available_capacity_m3=wh.available_capacity_m3,
             occupancy_percent=round(wh.occupancy_ratio * 100.0, 2),
             version=wh.version,
+            low_stock_alerts=low_stock_labels,
+            categories_present=categories,
         )
 
     @staticmethod
     def list_warehouses(session: Session) -> WarehouseListResponse:
         """Return capacity snapshots for all warehouses ordered by name."""
         warehouses = (
-            session.execute(select(Warehouse).order_by(Warehouse.name.asc()))
+            session.execute(
+                select(Warehouse)
+                .options(
+                    selectinload(Warehouse.stock_items),
+                    selectinload(Warehouse.zone).selectinload(AidZone.aid_needs),
+                )
+                .order_by(Warehouse.name.asc())
+            )
             .scalars()
             .all()
         )

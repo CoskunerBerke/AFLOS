@@ -255,7 +255,7 @@ def seed_database(session: Session) -> SeedSummary:
     # ------------------------------------------------------------------
     stock_spec = [
         ("stock:1", "wh:hatay", "WATER", "İçme Suyu (12x1.5L Paket)", "paket", Decimal("800.00"), Decimal("100.00"), Decimal("0.0250"), "869000100001", "LOT-HTY-01"),
-        ("stock:2", "wh:hatay", "MEDICAL", "Acil Travma ve İlk Yardım Kiti", "kutu", Decimal("180.00"), Decimal("20.00"), Decimal("0.0400"), "869000100002", "LOT-HTY-02"),
+        ("stock:2", "wh:hatay", "MEDICAL", "Acil Travma ve İlk Yardım Kiti", "kutu", Decimal("180.00"), Decimal("158.00"), Decimal("0.0400"), "869000100002", "LOT-HTY-02"),
         ("stock:3", "wh:hatay", "SHELTER", "Kışlık Afet Çadırı (16m2)", "adet", Decimal("95.00"), Decimal("10.00"), Decimal("0.3500"), "869000100003", "LOT-HTY-03"),
         ("stock:4", "wh:maras", "SHELTER", "Termal Battaniye (Çift Katlı)", "adet", Decimal("600.00"), Decimal("50.00"), Decimal("0.0150"), "869000200001", "LOT-KMR-01"),
         ("stock:5", "wh:maras", "FOOD", "Hazır Gıda Kumanya Paketi", "koli", Decimal("450.00"), Decimal("30.00"), Decimal("0.0450"), "869000200002", "LOT-KMR-02"),
@@ -265,7 +265,7 @@ def seed_database(session: Session) -> SeedSummary:
         ("stock:9", "wh:gaziantep", "SEARCH_AND_RESCUE", "Hidrolik Kesme & Kurtarma Seti", "set", Decimal("24.00"), Decimal("0.00"), Decimal("0.4500"), "869000300003", "LOT-GZT-03"),
         ("stock:10", "wh:malatya", "FOOD", "Bebek Maması (0-12 Ay)", "kutu", Decimal("300.00"), Decimal("0.00"), Decimal("0.0100"), "869000400001", "LOT-MLT-01"),
         ("stock:11", "wh:malatya", "SHELTER", "Uyku Tulumu (-15C)", "adet", Decimal("340.00"), Decimal("0.00"), Decimal("0.0250"), "869000400002", "LOT-MLT-02"),
-        ("stock:12", "wh:malatya", "MEDICAL", "İnsülin ve Soğuk Zincir Çantası", "set", Decimal("75.00"), Decimal("0.00"), Decimal("0.0200"), "869000400003", "LOT-MLT-03"),
+        ("stock:12", "wh:malatya", "MEDICAL", "İnsülin ve Soğuk Zincir Çantası", "set", Decimal("80.00"), Decimal("68.00"), Decimal("0.0200"), "869000400003", "LOT-MLT-03"),
         ("stock:13", "wh:adana", "WATER", "İçme Suyu Paleti (600L)", "palet", Decimal("120.00"), Decimal("10.00"), Decimal("1.1000"), "869000500001", "LOT-ADN-01"),
         ("stock:14", "wh:adana", "POWER_HEATING", "Taşınabilir Dizel Jeneratör (5kVA)", "adet", Decimal("40.00"), Decimal("0.00"), Decimal("0.6000"), "869000500002", "LOT-ADN-02"),
         ("stock:15", "wh:adana", "FOOD", "Yüksek Enerjili Acil Bisküvi Kolisi", "koli", Decimal("700.00"), Decimal("0.00"), Decimal("0.0350"), "869000500003", "LOT-ADN-03"),

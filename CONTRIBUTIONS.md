@@ -1,11 +1,11 @@
-# SENG 321 – Sprint 1 Individual Contributions (`CONTRIBUTIONS.md`)
+# SENG 321 – Full-Semester Individual Contributions (`CONTRIBUTIONS.md`)
 
 **Project Title:** AFLOS – Disaster Logistics & Aid Coordination System  
 **Course:** SENG 321 (BM 321) – Software Engineering Project  
-**Sprint:** Sprint 1 – Project Foundation & Team Operating Model  
+**Scope:** Sprint 1 – Sprint 4 (Final Submission, Target Release `v1.0.0`)  
 **Repository:** [https://github.com/CoskunerBerke/AFLOS](https://github.com/CoskunerBerke/AFLOS)  
 
-This document records the individual roles, responsibilities, completed Sprint 1 deliverables, and verifiable GitHub evidence (Issues, Pull Requests, Peer Reviews, and Commits) for all 7 members of the AFLOS project team.
+This document records the individual roles, responsibilities, completed deliverables across Sprints 1–4, and verifiable GitHub evidence (Issues, Pull Requests, Active Branches, Peer Reviews, and Commits) for all 7 members of the AFLOS project team.
 
 ---
 
@@ -295,3 +295,42 @@ Sprint 3 delivered the first working MVP (`backend/` FastAPI + PostgreSQL/PostGI
 - **Onur Şahin (`@clickOMorphism`):** [`backend/tests/test_e2e_sprint3_flow.py`](backend/tests/test_e2e_sprint3_flow.py), [`docs/testing/sprint3_test_and_coverage_report.md`](docs/testing/sprint3_test_and_coverage_report.md)
 - **Berke Coşkuner (`@CoskunerBerke`):** [`backend/Dockerfile`](backend/Dockerfile), [`docker-compose.yml`](docker-compose.yml), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`backend/vercel.json`](backend/vercel.json), [`backend/index.py`](backend/index.py), [`render.yaml`](render.yaml), [`.env.example`](.env.example), [`docs/submissions/sprint3_submission_manifest.md`](docs/submissions/sprint3_submission_manifest.md)
 
+
+---
+
+## 5. Sprint 4 / Final Delivery Individual Contributions & Verifiable GitHub Evidence (`v1.0.0`)
+
+Sprint 4 / Final Submission (Weight: **40%**, Deadline: **December 27, 2026, 23:59**) expands AFLOS with immutable admin audit logs (`US-10`), live fleet vehicle and time-slot APIs, SonarQube static code analysis and Playwright browser E2E tests integrated into a 6-job GitHub Actions CI pipeline, zero-drift C4/UML alignment with an architecture defense dossier, and technical-debt refactoring (`locks.py` / `integrity.py`).
+
+| # | Team Member | Student ID | Sprint 4 Official Role & Focus | Issues | Pull Requests / Active Branches & Reviews |
+|---|---|---|---|---|---|
+| 1 | **Kaan Kılınç** | 230204047 | Product Owner & Requirements Engineer *(Frontend Lead & PO)* | [#72](https://github.com/CoskunerBerke/AFLOS/issues/72) | Ready on branch `feature/issue72-sprint4-frontend-po` (`7ebc962`, [CI Run #149](https://github.com/CoskunerBerke/AFLOS/actions/runs/51830942431) passed; awaiting PR merge into `develop`) |
+| 2 | **Mustafa Çebin** | 230201024 | Scrum Master & Agile Process Coach *(Cross-Role BE & SM)* | [#74](https://github.com/CoskunerBerke/AFLOS/issues/74), [#75](https://github.com/CoskunerBerke/AFLOS/issues/75) | [PR #77](https://github.com/CoskunerBerke/AFLOS/pull/77) (Author, merged into `develop` `9078dd8`); `#75` In Progress (`docs/agile/*`, `CONTRIBUTIONS.md`, `final_submission_manifest.md`) |
+| 3 | **Ulaş Balcı** | 260201301 | Implementation & Integration Engineer *(Backend Lead)* | [#73](https://github.com/CoskunerBerke/AFLOS/issues/73) | Ready on branch `feature/sprint4-backend-core` (`e02247a`; awaiting `develop` sync & PR merge) |
+| 4 | **Hüseyin Zor** | 230204042 | Lead Software Architect & Technical Lead *(DB Lead)* | [#76](https://github.com/CoskunerBerke/AFLOS/issues/76) | [PR #79](https://github.com/CoskunerBerke/AFLOS/pull/79) (Author, merged into `develop` `9730385`); Review: [PR #80](https://github.com/CoskunerBerke/AFLOS/pull/80) (Approved) |
+| 5 | **Mirza Akgöz** | 230201005 | Lead Software Architect & Technical Lead *(SonarQube & DB)* | [#70](https://github.com/CoskunerBerke/AFLOS/issues/70) | [PR #80](https://github.com/CoskunerBerke/AFLOS/pull/80) (Author, merged into `develop` `4781729`); Review: [PR #79](https://github.com/CoskunerBerke/AFLOS/pull/79) (Approved) |
+| 6 | **Onur Şahin** | 230201030 | Quality Assurance & Test Automation Engineer *(E2E Lead)* | [#71](https://github.com/CoskunerBerke/AFLOS/issues/71) | [PR #81](https://github.com/CoskunerBerke/AFLOS/pull/81) (Author, merged into `main` `25de6d5`, synced into `develop` `b226697`, automated in CI via `PR #82`); written report `docs/testing/final_integration_and_e2e_report.md` pending |
+| 7 | **Berke Coşkuner** | 230201062 | DevOps & CI/CD Infrastructure Engineer *(SonarQube & Release)* | [#69](https://github.com/CoskunerBerke/AFLOS/issues/69) | [PR #78](https://github.com/CoskunerBerke/AFLOS/pull/78) (merged `41558da`) & [PR #82](https://github.com/CoskunerBerke/AFLOS/pull/82) (merged `d6165a3`, 6/6 CI green on Runs `#161`–`#162`); Review: [PR #77](https://github.com/CoskunerBerke/AFLOS/pull/77) (Approved); `v1.0.0` tag pending final merges |
+
+### Key Sprint 4 Artifacts & Verified Commits by Member
+- **Mustafa Çebin (`@Noct-0`):** Commit [`9695c7a`](https://github.com/CoskunerBerke/AFLOS/commit/9695c7a) (`PR #77` — `backend/app/api/v1/endpoints/admin.py`, `vehicles.py`, `time_slots.py`, `backend/app/services/audit_service.py`, `vehicle_service.py`, `time_slot_service.py`, `backend/app/schemas/audit.py`, `vehicle.py`, `time_slot.py`, `backend/tests/test_sprint4_audit_vehicles_slots.py`; 23 new tests, 82/82 passed at 92.67% cov standalone); Issue `#75` artifacts (`docs/agile/raci_matrix_sprint4.md`, `docs/agile/sprint4_ceremonies.md`, `docs/agile/sprint4_impediment_log.md`, `docs/agile/sprint4_retrospective.md`, `docs/submissions/final_submission_manifest.md`, updated `CONTRIBUTIONS.md`).
+- **Berke Coşkuner (`@CoskunerBerke`):** Commits [`40705ba`](https://github.com/CoskunerBerke/AFLOS/commit/40705ba) (`PR #78` — `sonar-project.properties`, `docker-compose.sonar.yml`, `.dockerignore`, `.github/workflows/ci.yml` SonarQube scan + FE coverage + Sprint 4 Docker checks, `README.md`) and [`ac8f724`](https://github.com/CoskunerBerke/AFLOS/commit/ac8f724) (`PR #82` — `d6165a3`, upgraded CI actions to Node 24 / `@v7` / `@v8` / SonarQube `@v9`, added `e2e-tests` Playwright Chromium CI job, added `frontend` healthcheck in `docker-compose.yml`, updated `.dockerignore`, `.gitignore`, `README.md`); merge & sync commits `9078dd8`, `41558da`, `1914e3f`, `b226697` (6/6 CI green on Runs `#161`–`#162`); peer review approval on `PR #77`.
+- **Hüseyin Zor (`@kurdoglu25`):** Commits `8d35948`, `8fb3eb4`, `259206c`, `d0d60f1` (`PR #79` — `backend/tests/test_alembic_migrations.py`, `docs/architecture/c4_model.md`, `docs/architecture/uml_diagrams.md`, `docs/architecture/uml_schema_proposal.sql`, 9 updated SVGs, `docs/architecture/final_architecture_defense.md`, and CI NGINX `:3000` readiness loop fix); peer review approval on `PR #80`.
+- **Mirza Akgöz (`@akgozmirza`):** Commits `f4e0313`, `50426a2`, `dfa7168` (`PR #80` — `docs/quality/sonarqube_technical_debt_report.md` + 5 before/after screenshots under `docs/quality/screenshots/`, refactored `backend/app/db/locks.py` [cognitive complexity `92 -> 56`, coverage `80.8% -> 100%`] and `backend/app/db/integrity.py` [`11 -> 8`], `backend/tests/test_lock_retry_paths.py` [19 new tests]; post-merge `develop` suite **105 passed, 1 skipped, 95% cov**); peer review approval on `PR #79`.
+- **Onur Şahin (`@clickOMorphism`):** Commit `e4b101b` (`PR #81` — `frontend/e2e/conftest.py`, `frontend/e2e/requirements.txt`, `frontend/e2e/test_aflos_browser_flow.py`, `frontend/package.json`; **2/2 Playwright E2E workflows passed in 6.09s** against isolated SQLite, synced to `develop` via `b226697`, and running in CI via `PR #82`). *(Note: Git author email on `e4b101b` is unlinked from GitHub profile; Docker/PostGIS E2E check and `docs/testing/final_integration_and_e2e_report.md` remain tracked under `IMP-S4-03`.)*
+- **Kaan Kılınç (`@kaanklnc`):** Branch `feature/issue72-sprint4-frontend-po`, commit `7ebc962` (green [CI Run #149](https://github.com/CoskunerBerke/AFLOS/actions/runs/51830942431) — `frontend/src/components/AuditLogPanel.tsx`, updated `CoordinatorPanel.tsx`, `WarehouseSummary.tsx`, `apiClient.ts`, `frontend/vite.config.ts`, **28 Vitest tests at 77.91% statement/line coverage**, frontend SonarQube cleanup, and `docs/submissions/final_demo_and_defense_guide.md`). *(Awaiting PR open & merge into `develop`.)*
+- **Ulaş Balcı (`@ulasbalci0653`):** Branch `feature/sprint4-backend-core`, commit `e02247a` (`backend/alembic/versions/0002_sprint4_citizen_registration_fields.py`, `backend/app/api/v1/endpoints/auth.py`, `dashboard.py`, `inventory.py`, `backend/app/services/inventory_alert_service.py`, `backend/tests/test_sprint4_auth_inventory_dashboard.py`; 80/80 pytest ~92% cov standalone). *(Awaiting `develop` sync & PR merge into `develop`.)*
+
+---
+
+## 6. Full-Semester Cumulative Role Ownership Summary (Sprints 1–4)
+
+| # | Team Member | Student ID | Named BM 321 Role | Sprint 1 (`v0.1.0-sprint1`) | Sprint 2 (`v0.2.0-sprint2`) | Sprint 3 (`v0.3.0-mvp`) | Sprint 4 (`v1.0.0` Target) |
+|---|---|---|---|---|---|---|---|
+| 1 | **Kaan Kılınç** | 230204047 | Product Owner & Requirements Engineer | Proposal, Vision, Initial Backlog (`PR #17`) | SRS, Refined Backlog, NFR, Figma (`PR #29`, `#42`) | React/TS + Leaflet GIS MVP (`PR #63`) | Live Sprint 4 UI, SonarQube FE, Demo Guide (`#72` branch) |
+| 2 | **Mustafa Çebin** | 230201024 | Scrum Master & Agile Process Coach | RACI, Minutes, Git-Flow init (`PR #16`, `#10`) | Sprint 2 RACI, Ceremonies, Impediments (`PR #39`, `#44`) | Dispatch/Mission/Capacity/RBAC (`PR #56`) & Agile docs (`PR #66`) | Audit/Vehicles/Time-Slots (`PR #77`) & Final Governance/Manifest (`#75`) |
+| 3 | **Onur Şahin** | 230201030 | QA & Test Automation Engineer | OpenAPI/DoR QA Review (`PR #17` review) | NFR Quality Measures (`PR #38`, `#43`) | Pytest E2E & Coverage Report (`PR #62`) | Playwright Browser E2E (`PR #81`) & Final QA Report (`#71`) |
+| 4 | **Hüseyin Zor** | 230204042 | Lead Software Architect & Technical Lead | OpenAPI 3.1.0 Co-Author (`PR #20`) | C4 Model & UML Diagrams (`PR #40`, `#41`) | PostGIS Parity & Alembic (`PR #64`) | Alembic Parity, C4/UML SVGs, Defense Dossier (`PR #79`) |
+| 5 | **Berke Coşkuner** | 230201062 | DevOps & CI/CD Infrastructure Engineer | Repo, CI & Git-Flow (`PR #10`, `#20`) | CI Upgrade, Manifest & `v0.2.0` (`PR #45`) | Docker, CI, Vercel & `v0.3.0-mvp` (`PR #58`, `#60`, `#65`) | SonarQube & E2E CI (`PR #78`, `#82`), Final Docker/Vercel & `v1.0.0` (`#69`) |
+| 6 | **Mirza Akgöz** | 230201005 | Lead Software Architect & Technical Lead | OpenAPI 3.1.0 & Validator (`PR #20`) | C4 DSL & Sequence Alignment (`PR #40`, `#41`) | Seeds, Locks & DB Integrity (`PR #46`) | SonarQube Debt Report & Lock Refactor (`PR #80`) |
+| 7 | **Ulaş Balcı** | 260201301 | Implementation & Integration Engineer | Risk/License Spike & Reviews (`PR #16`, `#17`) | UI/UX Component Co-Design (`PR #42`) | Request Intake, Triage, Map Layers (`PR #57`) | Citizen Register, Alerts & Dashboard (`#73` branch) |

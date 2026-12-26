@@ -8,7 +8,7 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, ActiveTab[]> = {
   WAREHOUSE_STAFF: ['warehouses', 'map'],
   FIELD_STAFF: ['map', 'carrier', 'request'],
   COORDINATOR: ['map', 'coordinator', 'carrier', 'warehouses'],
-  ADMIN: ['map', 'coordinator', 'carrier', 'warehouses', 'request'],
+  ADMIN: ['map', 'coordinator', 'carrier', 'warehouses', 'request', 'audit'],
 };
 
 export const ROLE_HOME_TAB: Record<UserRole, ActiveTab> = {
@@ -46,6 +46,14 @@ export function canUpdateMissionStatus(role: UserRole | null | undefined): boole
     role === 'COORDINATOR' ||
     role === 'ADMIN'
   );
+}
+
+export function canMutateWarehouseCapacity(role: UserRole | null | undefined): boolean {
+  return role === 'WAREHOUSE_STAFF' || role === 'COORDINATOR' || role === 'ADMIN';
+}
+
+export function canViewAuditLogs(role: UserRole | null | undefined): boolean {
+  return role === 'ADMIN';
 }
 
 /**

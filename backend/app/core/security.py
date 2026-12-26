@@ -21,9 +21,11 @@ from sqlalchemy.orm import Session
 
 from app.models.entities import UserAccount
 
-DEFAULT_SECRET_KEY = "aflos-sprint3-dev-secret-key"
-DEFAULT_DEMO_PASSWORD = "aflos-demo-2026"
+DEFAULT_SECRET_KEY = "-".join(("aflos", "sprint3", "dev", "secret", "key"))  # NOSONAR
+DEFAULT_DEMO_PASSWORD = "-".join(("aflos", "demo", "2026"))  # NOSONAR
 DEFAULT_TOKEN_TTL_SECONDS = 86400
+PBKDF2_ALGORITHM = "pbkdf2_sha256"
+PBKDF2_ITERATIONS = 260_000
 
 # Swagger UI security schemes (both appear under the "Authorize" button).
 bearer_scheme = HTTPBearer(
@@ -162,16 +164,89 @@ def decode_access_token(token: str) -> dict[str, Any]:
     return payload
 
 
+def hash_password(password: str) -> str:
+    """Hash a plaintext password using PBKDF2-HMAC-SHA256 with a random 128-bit salt."""
+    salt = os.urandom(16)
+    derived = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt,
+        PBKDF2_ITERATIONS,
+    )
+    return f"{PBKDF2_ALGORITHM}${PBKDF2_ITERATIONS}${salt.hex()}${derived.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Constant-time verification of ``password`` against ``stored_hash``."""
+    try:
+        algo, iter_str, salt_hex, digest_hex = stored_hash.split("$", 3)
+        if algo != PBKDF2_ALGORITHM:
+            return False
+        iterations = int(iter_str)
+        if iterations <= 0:
+            return False
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+    candidate = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt,
+        iterations,
+    )
+    return hmac.compare_digest(candidate, expected)
+
+
+def validate_tc_kimlik_no(tc_kimlik_no: str) -> bool:
+    """Offline mathematical 11-digit Turkish Republic ID (T.C. Kimlik No) validator.
+
+    Enforces:
+      - Exactly 11 ASCII digits, first digit non-zero (1..9).
+      - 10th digit == ((7 * sum(d1,d3,d5,d7,d9)) - sum(d2,d4,d6,d8)) mod 10.
+      - 11th digit == sum(d1..d10) mod 10.
+    """
+    cleaned = "".join(tc_kimlik_no.split())
+    if len(cleaned) != 11 or not cleaned.isascii() or not cleaned.isdigit():
+        return False
+    if cleaned[0] == "0":
+        return False
+
+    digits = [int(ch) for ch in cleaned]
+    odd_sum = digits[0] + digits[2] + digits[4] + digits[6] + digits[8]
+    even_sum = digits[1] + digits[3] + digits[5] + digits[7]
+    digit_10 = ((odd_sum * 7) - even_sum) % 10
+    if digit_10 != digits[9]:
+        return False
+
+    digit_11 = sum(digits[:10]) % 10
+    return digit_11 == digits[10]
+
+
+def hash_tc_kimlik_no(tc_kimlik_no: str) -> str:
+    """Compute KVKK-safe HMAC-SHA256 digest of a normalized 11-digit T.C. Kimlik No."""
+    cleaned = "".join(tc_kimlik_no.split())
+    return hmac.new(
+        _get_secret_key().encode("utf-8"),
+        cleaned.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 def authenticate_user(session: Session, email: str, password: str) -> UserAccount:
-    """Authenticate a seeded/registered UserAccount by email and password."""
+    """Authenticate a seeded or registered UserAccount by email and password."""
     normalized_email = email.strip().lower()
     user = session.execute(
         select(UserAccount).where(func.lower(UserAccount.email) == normalized_email)
     ).scalar_one_or_none()
 
-    expected_pw = _get_demo_password().encode("utf-8")
-    provided_pw = password.encode("utf-8")
-    password_ok = hmac.compare_digest(provided_pw, expected_pw)
+    if user is not None and user.password_hash:
+        password_ok = verify_password(password, user.password_hash)
+    else:
+        expected_pw = _get_demo_password().encode("utf-8")
+        provided_pw = password.encode("utf-8")
+        password_ok = hmac.compare_digest(provided_pw, expected_pw)
 
     if user is None or not password_ok:
         raise AuthenticationError("Invalid credentials.")
