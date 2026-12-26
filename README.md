@@ -1,9 +1,10 @@
 # AFLOS - Disaster Logistics & Aid Coordination System
 **Afet Lojistik ve Koordinasyon Sistemi**  
 **Course:** SENG 321 (BM 321) - Software Engineering Project (Team 2)  
-**Current Release:** [`v0.3.0-mvp`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.3.0-mvp) (*Sprint 3 - Working MVP, GitHub Actions CI & Automated Unit Testing*)  
+**Current Release:** [`v1.0.0`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v1.0.0) (*Final Project Delivery - Full-Stack Docker, Playwright E2E, SonarQube Analysis & Jury Defense*)  
 **Live Deployment:** [https://aflos.vercel.app](https://aflos.vercel.app) ([`/docs`](https://aflos.vercel.app/docs), [`/healthz`](https://aflos.vercel.app/healthz))  
-**Previous Releases:** [`v0.2.0-sprint2`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.2.0-sprint2) | [`v0.1.0-sprint1`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.1.0-sprint1)
+**SonarCloud Dashboard:** [CoskunerBerke_AFLOS (`main`)](https://sonarcloud.io/summary/overall?id=CoskunerBerke_AFLOS&branch=main)  
+**Previous Releases:** [`v0.3.0-mvp`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.3.0-mvp) | [`v0.2.0-sprint2`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.2.0-sprint2) | [`v0.1.0-sprint1`](https://github.com/CoskunerBerke/AFLOS/releases/tag/v0.1.0-sprint1)
 
 ---
 
@@ -12,7 +13,21 @@
 
 ---
 
-## 2. Sprint 3 Deliverable Index (`v0.3.0-mvp`)
+## 2. Final Delivery / Sprint 4 Deliverable Index (`v1.0.0`)
+
+| Final Deliverable | Primary Artifact Path(s) | Responsible Role / Owner | Tracked Issues & Pull Requests |
+|---|---|---|---|
+| **1. Single-Command Docker Stack, CI/CD & Release (`v1.0.0`)** | [`docker-compose.yml`](docker-compose.yml), [`docker-compose.sonar.yml`](docker-compose.sonar.yml), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`sonar-project.properties`](sonar-project.properties), [`vercel.json`](vercel.json) | DevOps (`@CoskunerBerke`) | [Issue #69](https://github.com/CoskunerBerke/AFLOS/issues/69), [PR #78](https://github.com/CoskunerBerke/AFLOS/pull/78), [PR #82](https://github.com/CoskunerBerke/AFLOS/pull/82) |
+| **2. Sprint 4 Backend APIs (Audit, Fleet, Registration, Alerts, Dashboard)** | [`backend/app/api/v1/endpoints/admin.py`](backend/app/api/v1/endpoints/admin.py), [`vehicles.py`](backend/app/api/v1/endpoints/vehicles.py), [`time_slots.py`](backend/app/api/v1/endpoints/time_slots.py), [`auth.py`](backend/app/api/v1/endpoints/auth.py), [`inventory.py`](backend/app/api/v1/endpoints/inventory.py), [`dashboard.py`](backend/app/api/v1/endpoints/dashboard.py) | Backend (`@Noct-0`, `@ulasbalci0653`) | [Issue #74](https://github.com/CoskunerBerke/AFLOS/issues/74) / [PR #77](https://github.com/CoskunerBerke/AFLOS/pull/77), [Issue #73](https://github.com/CoskunerBerke/AFLOS/issues/73) / [PR #85](https://github.com/CoskunerBerke/AFLOS/pull/85) |
+| **3. Final Frontend Integrations & Jury Demo Guide** | [`frontend/src/components/AuditLogPanel.tsx`](frontend/src/components/AuditLogPanel.tsx), [`WarehouseSummary.tsx`](frontend/src/components/WarehouseSummary.tsx), [`docs/submissions/final_demo_and_defense_guide.md`](docs/submissions/final_demo_and_defense_guide.md) | Frontend / PO (`@kaanklnc`) | [Issue #72](https://github.com/CoskunerBerke/AFLOS/issues/72), [PR #84](https://github.com/CoskunerBerke/AFLOS/pull/84) |
+| **4. Playwright Browser E2E & Integration Test Report** | [`frontend/e2e/test_aflos_browser_flow.py`](frontend/e2e/test_aflos_browser_flow.py), [`docs/testing/final_integration_and_e2e_report.md`](docs/testing/final_integration_and_e2e_report.md) | QA (`@clickOMorphism`) | [Issue #71](https://github.com/CoskunerBerke/AFLOS/issues/71), [PR #81](https://github.com/CoskunerBerke/AFLOS/pull/81), [PR #86](https://github.com/CoskunerBerke/AFLOS/pull/86) |
+| **5. SonarQube Technical Debt Report & Lock Refactor** | [`docs/quality/sonarqube_technical_debt_report.md`](docs/quality/sonarqube_technical_debt_report.md), [`backend/app/db/locks.py`](backend/app/db/locks.py), [`backend/app/db/integrity.py`](backend/app/db/integrity.py) | Lead Architect (`@akgozmirza`) | [Issue #70](https://github.com/CoskunerBerke/AFLOS/issues/70), [PR #80](https://github.com/CoskunerBerke/AFLOS/pull/80) |
+| **6. Alembic/PostGIS Parity, Aligned C4/UML & Architecture Defense** | [`docs/architecture/final_architecture_defense.md`](docs/architecture/final_architecture_defense.md), [`docs/architecture/c4_model.md`](docs/architecture/c4_model.md), [`docs/architecture/uml_diagrams.md`](docs/architecture/uml_diagrams.md), [`backend/tests/test_alembic_migrations.py`](backend/tests/test_alembic_migrations.py) | Lead Architect (`@kurdoglu25`) | [Issue #76](https://github.com/CoskunerBerke/AFLOS/issues/76), [PR #79](https://github.com/CoskunerBerke/AFLOS/pull/79) |
+| **7. Sprint 4 Agile Governance, Retrospective & Final Manifest** | [`docs/agile/raci_matrix_sprint4.md`](docs/agile/raci_matrix_sprint4.md), [`docs/agile/sprint4_retrospective.md`](docs/agile/sprint4_retrospective.md), [`docs/submissions/final_submission_manifest.md`](docs/submissions/final_submission_manifest.md), [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) | Scrum Master (`@Noct-0`) | [Issue #75](https://github.com/CoskunerBerke/AFLOS/issues/75), [PR #83](https://github.com/CoskunerBerke/AFLOS/pull/83) |
+
+---
+
+## 3. Sprint 3 Deliverable Index (`v0.3.0-mvp`)
 
 | Sprint 3 Deliverable | Primary Artifact Path(s) | Responsible Role / Owner | Tracked Issues & Pull Requests |
 |---|---|---|---|
@@ -26,7 +41,7 @@
 
 ---
 
-## 3. Sprint 2 Deliverable Index (`v0.2.0-sprint2`)
+## 4. Sprint 2 Deliverable Index (`v0.2.0-sprint2`)
 
 All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI/UX prototypes, and governance records are organized below:
 
@@ -42,7 +57,7 @@ All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI
 
 ---
 
-## 4. Sprint 1 Deliverable Index (`v0.1.0-sprint1`)
+## 5. Sprint 1 Deliverable Index (`v0.1.0-sprint1`)
 
 | Deliverable | Title | Primary File Path(s) | Responsible Role / Owner | Tracked Issue & PR |
 |---|---|---|---|---|
@@ -56,7 +71,7 @@ All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI
 
 ---
 
-## 5. Team Members & Role Distribution
+## 6. Team Members & Role Distribution
 
 | Name | Student Number | Role Title | GitHub Profile | Dedicated Branch |
 |---|---|---|---|---|
@@ -70,48 +85,49 @@ All required SENG 321 (BM 321) Sprint 2 deliverables, architectural diagrams, UI
 
 ---
 
-## 6. Repository Structure
+## 7. Repository Structure
 
 ```text
 AFLOS/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                                        # Full-stack CI (OpenAPI, Backend, Frontend, SonarQube, Docker PostGIS)
+│       └── ci.yml                                        # 6-job CI (OpenAPI, Backend, Frontend, Playwright E2E, SonarQube, Docker PostGIS)
 ├── api/
+│   ├── index.py                                          # Vercel serverless FastAPI entrypoint
 │   └── openapi.yaml                                      # OpenAPI 3.1.0 Contract
 ├── backend/
-│   ├── alembic/                                          # PostgreSQL/PostGIS Alembic migrations
+│   ├── alembic/                                          # PostgreSQL/PostGIS Alembic migrations (0001, 0002)
 │   ├── app/                                              # FastAPI API, services, ORM models, locks, seeds, RBAC
-│   ├── tests/                                            # Pytest unit, integration, E2E and migration tests (63 passed, 91.56% cov)
-│   ├── Dockerfile                                        # Backend container image
-│   ├── index.py                                          # Vercel serverless entrypoint
-│   └── vercel.json                                       # Vercel Python FastAPI routing config
+│   ├── tests/                                            # Pytest unit, integration, E2E and migration tests (126 passed, 95.50% cov)
+│   └── Dockerfile                                        # Backend container image
 ├── frontend/
-│   ├── src/                                              # React + TypeScript + Vite web app, Leaflet GIS map, 15 unit tests
+│   ├── e2e/                                              # Playwright browser E2E workflow tests
+│   ├── src/                                              # React + TypeScript + Vite web app, Leaflet GIS map, 30 unit tests
 │   ├── Dockerfile                                        # Multi-stage Vite + Nginx container image
 │   └── nginx.conf                                        # SPA routing and /api/ reverse proxy
 ├── docs/
-│   ├── agile/                                            # Sprint 2 & Sprint 3 RACI matrices, ceremony notes, impediment logs
-│   ├── architecture/                                     # C4, UML, ERD, SQL schema, DB concurrency guide
+│   ├── agile/                                            # Sprint 2–4 RACI matrices, ceremony notes, impediment logs, retrospective
+│   ├── architecture/                                     # C4, UML, ERD, SQL schema, DB concurrency guide, defense dossier
 │   ├── quality/                                          # ISO 25010 NFR quality measures & SonarQube technical debt report
 │   ├── requirements/                                     # Proposal, Vision, Backlog, SRS, NFR, User Flows
 │   ├── scrum/                                            # Sprint 1 RACI & meeting minutes
-│   ├── submissions/                                      # Sprint 2 & Sprint 3 submission manifests
-│   ├── testing/                                          # Sprint 3 QA test & coverage report
+│   ├── submissions/                                      # Sprint 2, Sprint 3 & Final submission manifests, jury demo guide
+│   ├── testing/                                          # Sprint 3 & Sprint 4 final integration/E2E QA reports
 │   └── ui_ux/                                            # Figma prototype dossier & SVG screens
 ├── tools/
 │   └── validate_openapi.py                               # OpenAPI 3.1.0 validator
 ├── docker-compose.yml                                    # PostGIS + FastAPI (:8000) + Nginx Frontend (:3000)
 ├── docker-compose.sonar.yml                              # Local SonarQube Community (:9000)
 ├── sonar-project.properties                              # SonarQube analysis config for backend/app and frontend/src
+├── vercel.json                                           # Single-domain Vercel deployment config (frontend + FastAPI)
 ├── render.yaml                                           # Render Web Service blueprint
-├── CONTRIBUTIONS.md                                      # Sprint 1, 2 & 3 individual contributions and GitHub links
+├── CONTRIBUTIONS.md                                      # Full-semester (Sprints 1–4) individual contributions and GitHub links
 └── README.md                                             # Project overview and run instructions
 ```
 
 ---
 
-## 7. Validating the OpenAPI 3.1.0 Specification Locally
+## 8. Validating the OpenAPI 3.1.0 Specification Locally
 
 ```bash
 pip install -r tools/requirements-openapi.txt
@@ -120,7 +136,7 @@ python tools/validate_openapi.py
 
 ---
 
-## 8. Running the Application (Sprint 3 Quick Start)
+## 9. Running the Application (`v1.0.0`)
 
 ### Using Docker Compose (PostGIS + FastAPI + React/Nginx)
 
@@ -195,5 +211,5 @@ The root [`vercel.json`](vercel.json) and [`api/index.py`](api/index.py) serve t
 
 ---
 
-## 9. License
+## 10. License
 Licensed under the **Apache License, Version 2.0** (see rationale in [`docs/requirements/01-project-proposal.md`](docs/requirements/01-project-proposal.md)).

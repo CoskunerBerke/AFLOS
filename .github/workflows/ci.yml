@@ -266,6 +266,8 @@ jobs:
           curl -fsS -H "X-API-Key: aflos-key-coordinator" -o /dev/null -w "/api/v1/warehouses -> %{http_code}\n" http://127.0.0.1:8000/api/v1/warehouses
           curl -fsS -H "X-API-Key: aflos-key-coordinator" -o /dev/null -w "/api/v1/vehicles -> %{http_code}\n" http://127.0.0.1:8000/api/v1/vehicles
           curl -fsS -H "X-API-Key: aflos-key-coordinator" -o /dev/null -w "/api/v1/time-slots -> %{http_code}\n" http://127.0.0.1:8000/api/v1/time-slots
+          curl -fsS -H "X-API-Key: aflos-key-coordinator" -o /dev/null -w "/api/v1/inventory/alerts -> %{http_code}\n" http://127.0.0.1:8000/api/v1/inventory/alerts
+          curl -fsS -H "X-API-Key: aflos-key-coordinator" -o /dev/null -w "/api/v1/dashboard/summary -> %{http_code}\n" http://127.0.0.1:8000/api/v1/dashboard/summary
           curl -fsS -H "X-API-Key: aflos-key-admin" -o /dev/null -w "/api/v1/admin/audit-logs -> %{http_code}\n" http://127.0.0.1:8000/api/v1/admin/audit-logs
 
           for i in $(seq 1 15); do
