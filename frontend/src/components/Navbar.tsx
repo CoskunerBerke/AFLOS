@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Activity,
   Building2,
+  ClipboardCheck,
   Home,
   Info,
   LogIn,
@@ -58,6 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       badge: activeMissionCount > 0 ? activeMissionCount : undefined,
     },
     warehouses: { label: 'Depo Durumu', icon: <Building2 className="w-4 h-4 shrink-0" /> },
+    audit: { label: 'Denetim Kayıtları', icon: <ClipboardCheck className="w-4 h-4 shrink-0" /> },
   };
 
   // Before login: strictly public corporate website (Ana Sayfa, Hakkımızda, İletişim)

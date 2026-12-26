@@ -193,6 +193,118 @@ export const WAREHOUSE_TIER_LABELS: Record<string, string> = {
   CENTRAL_RESERVE: 'Merkez İkmal Üssü',
 };
 
+export const VEHICLE_TYPE_LABELS: Record<string, string> = {
+  TRUCK: 'Kamyon',
+  RIGID_TRUCK: 'Kamyon',
+  ARTICULATED_LORRY: 'Ağır Tonaj Tır',
+  SEMI_TRAILER: 'Ağır Tonaj Tır',
+  VAN: 'Panelvan',
+  PICKUP: 'Saha Kamyoneti',
+  AMBULANCE: 'Ambulans',
+  REFRIGERATED_TRUCK: 'Soğuk Zincir Aracı',
+};
+
+export function formatVehicleType(rawType: string): string {
+  return VEHICLE_TYPE_LABELS[rawType.toUpperCase()] ?? rawType;
+}
+
+export const AUDIT_ACTION_LABELS: Record<string, { label: string; badgeClass: string }> = {
+  CITIZEN_REGISTERED: {
+    label: 'Vatandaş Kaydı',
+    badgeClass: 'bg-sky-100 text-sky-800 border-sky-200',
+  },
+  REQUEST_CREATED: {
+    label: 'Yardım Talebi Oluşturuldu',
+    badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
+  },
+  REQUEST_REVIEWED: {
+    label: 'Talep İncelendi',
+    badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+  },
+  DISPATCH_CREATED: {
+    label: 'Sevk Emri Açıldı',
+    badgeClass: 'bg-purple-100 text-purple-800 border-purple-200',
+  },
+  MISSION_STATUS_UPDATED: {
+    label: 'Görev Durumu Güncellendi',
+    badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
+  },
+  CAPACITY_RESERVED: {
+    label: 'Depo Hacmi Eklendi',
+    badgeClass: 'bg-orange-100 text-orange-800 border-orange-200',
+  },
+  CAPACITY_RELEASED: {
+    label: 'Depo Hacmi Boşaltıldı',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  },
+  WAREHOUSE_CAPACITY_RESERVED: {
+    label: 'Depo Hacmi Eklendi',
+    badgeClass: 'bg-orange-100 text-orange-800 border-orange-200',
+  },
+  WAREHOUSE_CAPACITY_RELEASED: {
+    label: 'Depo Hacmi Boşaltıldı',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  },
+  LOGIN_SUCCESS: {
+    label: 'Oturum Açıldı',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
+  MVP_SEED_LOADED: {
+    label: 'Sistem Başlangıç Verisi Yüklendi',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
+};
+
+export const AUDIT_ENTITY_LABELS: Record<string, string> = {
+  AidRequest: 'Yardım Talebi',
+  DispatchMission: 'Sevkiyat Görevi',
+  Shipment: 'Sevkiyat Görevi',
+  Warehouse: 'Lojistik Depo',
+  UserAccount: 'Kullanıcı Hesabı',
+  TimeSlot: 'Varış Zaman Dilimi',
+  StockItem: 'Depo Stoku',
+  System: 'Sistem',
+};
+
+export function formatAuditAction(action: string): { label: string; badgeClass: string } {
+  return (
+    AUDIT_ACTION_LABELS[action] ?? {
+      label: action.replaceAll('_', ' '),
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+    }
+  );
+}
+
+export function formatAuditEntity(entityType: string): string {
+  return AUDIT_ENTITY_LABELS[entityType] ?? entityType;
+}
+
+export function getAlertSeverityMeta(severity: 'STOCKOUT' | 'CRITICAL' | 'WARNING'): {
+  label: string;
+  badgeClass: string;
+  cardClass: string;
+} {
+  if (severity === 'STOCKOUT') {
+    return {
+      label: 'STOK TÜKENDİ',
+      badgeClass: 'bg-red-700 text-white border-red-800',
+      cardClass: 'bg-red-50 border-red-300 text-red-900',
+    };
+  }
+  if (severity === 'CRITICAL') {
+    return {
+      label: 'KRİTİK STOK',
+      badgeClass: 'bg-red-100 text-red-800 border-red-200',
+      cardClass: 'bg-red-50 border-red-200 text-red-800',
+    };
+  }
+  return {
+    label: 'DÜŞÜK STOK',
+    badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
+    cardClass: 'bg-amber-50 border-amber-200 text-amber-900',
+  };
+}
+
 export function getOccupancySeverity(percent: number): {
   label: string;
   barClass: string;

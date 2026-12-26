@@ -22,6 +22,115 @@ interface LeafletGisMapProps {
   onGoToCoordinator: () => void;
 }
 
+function getWarehousePinColor(occupancyPercent: number): string {
+  if (occupancyPercent >= 85) return '#DC2626';
+  if (occupancyPercent >= 65) return '#D97706';
+  return '#16A34A';
+}
+
+function addAidZoneLayer(
+  group: L.LayerGroup,
+  lat: number,
+  lng: number,
+  props: Record<string, unknown>,
+  onPick: (coords: { lat: number; lng: number }) => void,
+  isPickMode: () => boolean
+): void {
+  const circle = L.circle([lat, lng], {
+    radius: 18000,
+    color: '#2563EB',
+    weight: 1.5,
+    dashArray: '6 4',
+    fillColor: '#3B82F6',
+    fillOpacity: 0.08,
+  })
+    .bindPopup(
+      `<div style="min-width:190px;font-family:Inter,sans-serif;">
+        <div style="font-size:11px;font-weight:700;color:#2563EB;text-transform:uppercase;">Koordinasyon Bölgesi</div>
+        <div style="font-size:14px;font-weight:800;color:#0F172A;margin-top:2px;">${String(props.name ?? '')}</div>
+        <div style="font-size:12px;color:#475569;margin-top:4px;">Afet Türü: <b>${String(props.disaster_type ?? 'Deprem')}</b></div>
+      </div>`
+    )
+    .on('click', (e: L.LeafletMouseEvent) => {
+      if (isPickMode()) {
+        circle.closePopup();
+        onPick({ lat: e.latlng.lat, lng: e.latlng.lng });
+      }
+    });
+  circle.addTo(group);
+}
+
+function addWarehouseLayer(
+  group: L.LayerGroup,
+  lat: number,
+  lng: number,
+  props: Record<string, unknown>
+): void {
+  const occ = Number(props.occupancy_percent ?? 0);
+  const bgColor = getWarehousePinColor(occ);
+  const tierLabel = WAREHOUSE_TIER_LABELS[String(props.tier ?? '')] ?? 'Lojistik Depo';
+
+  const icon = L.divIcon({
+    className: '',
+    html: `<div style="width:32px;height:32px;border-radius:8px;background:#0F172A;border:2.5px solid ${bgColor};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11px;box-shadow:0 3px 10px rgba(0,0,0,0.35);">D</div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
+  });
+
+  L.marker([lat, lng], { icon })
+    .bindPopup(
+      `<div style="min-width:220px;font-family:Inter,sans-serif;">
+        <div style="font-size:11px;font-weight:700;color:${bgColor};text-transform:uppercase;">${tierLabel}</div>
+        <div style="font-size:14px;font-weight:800;color:#0F172A;margin-top:2px;">${String(props.name ?? '')}</div>
+        <div style="margin-top:8px;background:#E2E8F0;height:8px;border-radius:99px;overflow:hidden;">
+          <div style="width:${Math.min(100, occ)}%;background:${bgColor};height:100%;"></div>
+        </div>
+        <div style="font-size:12px;color:#334155;margin-top:6px;">
+          Doluluk: <b>%${occ}</b> · ${String(props.used_capacity_m3 ?? 0)} / ${String(props.max_capacity_m3 ?? 0)} m³<br/>
+          Boş Hacim: <b>${String(props.available_capacity_m3 ?? 0)} m³</b>
+        </div>
+      </div>`
+    )
+    .addTo(group);
+}
+
+function addAidRequestLayer(
+  group: L.LayerGroup,
+  lat: number,
+  lng: number,
+  props: Record<string, unknown>
+): void {
+  const score = Number(props.priority_score ?? 50);
+  const bandInfo = priorityToBand(score);
+  const pulse = bandInfo.band === 'CRITICAL' ? 'aflos-pulse-marker' : '';
+  const catMeta = getCategoryMeta(String(props.category ?? 'WATER'));
+
+  const icon = L.divIcon({
+    className: '',
+    html: `<div class="${pulse}" style="width:24px;height:24px;border-radius:9999px;background:${bandInfo.hex};border:2.5px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,0.3);"></div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+  });
+
+  const badges: string[] = [];
+  if (props.has_injured) badges.push('Yaralı');
+  if (props.has_infants) badges.push('Bebek');
+  if (props.has_elderly) badges.push('Yaşlı');
+
+  L.marker([lat, lng], { icon })
+    .bindPopup(
+      `<div style="min-width:220px;font-family:Inter,sans-serif;">
+        <div style="font-size:11px;font-weight:800;color:${bandInfo.hex};text-transform:uppercase;">${bandInfo.labelTr}</div>
+        <div style="font-size:14px;font-weight:800;color:#0F172A;margin-top:2px;">${catMeta.label}</div>
+        <div style="font-size:12px;color:#334155;margin-top:4px;">${String(props.description ?? props.zone_name ?? '')}</div>
+        <div style="font-size:11px;color:#475569;margin-top:6px;">
+          <b>${String(props.affected_people ?? 1)} kişi</b>${badges.length > 0 ? ` · ${badges.join(' · ')}` : ''}
+        </div>
+      </div>`
+    )
+    .addTo(group);
+}
+
 export const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   refreshTrigger,
   onReportAtCoords,
@@ -135,95 +244,24 @@ export const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     if (!group || !mapData) return;
     group.clearLayers();
 
+    const handlePickFromLayer = (coords: { lat: number; lng: number }) => {
+      setPickMode(false);
+      setTimeout(() => {
+        onReportAtCoordsRef.current(coords);
+      }, 0);
+    };
+
     for (const feature of mapData.features) {
       const [lng, lat] = feature.geometry.coordinates;
       const props = feature.properties;
       const layerType = String(props.layer_type ?? '');
 
       if (layerType === 'aid_zone' && showZones) {
-        const circle = L.circle([lat, lng], {
-          radius: 18000,
-          color: '#2563EB',
-          weight: 1.5,
-          dashArray: '6 4',
-          fillColor: '#3B82F6',
-          fillOpacity: 0.08,
-        })
-          .bindPopup(
-            `<div style="min-width:190px;font-family:Inter,sans-serif;">
-              <div style="font-size:11px;font-weight:700;color:#2563EB;text-transform:uppercase;">Koordinasyon Bölgesi</div>
-              <div style="font-size:14px;font-weight:800;color:#0F172A;margin-top:2px;">${String(props.name ?? '')}</div>
-              <div style="font-size:12px;color:#475569;margin-top:4px;">Afet Türü: <b>${String(props.disaster_type ?? 'Deprem')}</b></div>
-            </div>`
-          )
-          .on('click', (e: L.LeafletMouseEvent) => {
-            if (pickModeRef.current) {
-              circle.closePopup();
-              const coords = { lat: e.latlng.lat, lng: e.latlng.lng };
-              setPickMode(false);
-              setTimeout(() => {
-                onReportAtCoordsRef.current(coords);
-              }, 0);
-            }
-          });
-        circle.addTo(group);
+        addAidZoneLayer(group, lat, lng, props, handlePickFromLayer, () => pickModeRef.current);
       } else if (layerType === 'warehouse' && showWarehouses) {
-        const occ = Number(props.occupancy_percent ?? 0);
-        const bgColor = occ >= 85 ? '#DC2626' : occ >= 65 ? '#D97706' : '#16A34A';
-        const tierLabel = WAREHOUSE_TIER_LABELS[String(props.tier ?? '')] ?? 'Lojistik Depo';
-
-        const icon = L.divIcon({
-          className: '',
-          html: `<div style="width:32px;height:32px;border-radius:8px;background:#0F172A;border:2.5px solid ${bgColor};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11px;box-shadow:0 3px 10px rgba(0,0,0,0.35);">D</div>`,
-          iconSize: [32, 32],
-          iconAnchor: [16, 16],
-        });
-
-        L.marker([lat, lng], { icon })
-          .bindPopup(
-            `<div style="min-width:220px;font-family:Inter,sans-serif;">
-              <div style="font-size:11px;font-weight:700;color:${bgColor};text-transform:uppercase;">${tierLabel}</div>
-              <div style="font-size:14px;font-weight:800;color:#0F172A;margin-top:2px;">${String(props.name ?? '')}</div>
-              <div style="margin-top:8px;background:#E2E8F0;height:8px;border-radius:99px;overflow:hidden;">
-                <div style="width:${Math.min(100, occ)}%;background:${bgColor};height:100%;"></div>
-              </div>
-              <div style="font-size:12px;color:#334155;margin-top:6px;">
-                Doluluk: <b>%${occ}</b> · ${String(props.used_capacity_m3 ?? 0)} / ${String(props.max_capacity_m3 ?? 0)} m³<br/>
-                Boş Hacim: <b>${String(props.available_capacity_m3 ?? 0)} m³</b>
-              </div>
-            </div>`
-          )
-          .addTo(group);
+        addWarehouseLayer(group, lat, lng, props);
       } else if (layerType === 'aid_request' && showRequests) {
-        const score = Number(props.priority_score ?? 50);
-        const bandInfo = priorityToBand(score);
-        const pulse = bandInfo.band === 'CRITICAL' ? 'aflos-pulse-marker' : '';
-        const catMeta = getCategoryMeta(String(props.category ?? 'WATER'));
-
-        const icon = L.divIcon({
-          className: '',
-          html: `<div class="${pulse}" style="width:24px;height:24px;border-radius:9999px;background:${bandInfo.hex};border:2.5px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,0.3);"></div>`,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-        });
-
-        const badges: string[] = [];
-        if (props.has_injured) badges.push('Yaralı');
-        if (props.has_infants) badges.push('Bebek');
-        if (props.has_elderly) badges.push('Yaşlı');
-
-        L.marker([lat, lng], { icon })
-          .bindPopup(
-            `<div style="min-width:220px;font-family:Inter,sans-serif;">
-              <div style="font-size:11px;font-weight:800;color:${bandInfo.hex};text-transform:uppercase;">${bandInfo.labelTr}</div>
-              <div style="font-size:14px;font-weight:800;color:#0F172A;margin-top:2px;">${catMeta.label}</div>
-              <div style="font-size:12px;color:#334155;margin-top:4px;">${String(props.description ?? props.zone_name ?? '')}</div>
-              <div style="font-size:11px;color:#475569;margin-top:6px;">
-                <b>${String(props.affected_people ?? 1)} kişi</b>${badges.length > 0 ? ` · ${badges.join(' · ')}` : ''}
-              </div>
-            </div>`
-          )
-          .addTo(group);
+        addAidRequestLayer(group, lat, lng, props);
       }
     }
   }, [mapData, showRequests, showWarehouses, showZones]);
