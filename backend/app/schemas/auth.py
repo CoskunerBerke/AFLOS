@@ -34,6 +34,26 @@ class TokenRequest(BaseModel):
         return value
 
 
+class CitizenRegisterRequest(BaseModel):
+    """Citizen account registration payload with offline T.C. Kimlik verification."""
+
+    full_name: str = Field(
+        ..., min_length=2, max_length=120, examples=["Zeynep Yılmaz"]
+    )
+    tc_kimlik_no: str = Field(
+        ..., min_length=1, max_length=32, examples=["10000000146"]
+    )
+    phone: Optional[str] = Field(
+        default=None, max_length=40, examples=["+90 555 123 45 67"]
+    )
+    email: str = Field(
+        ..., min_length=3, max_length=160, examples=["zeynep.yilmaz@eposta.com"]
+    )
+    password: str = Field(
+        ..., min_length=1, max_length=128, examples=["GucluParola2026"]
+    )
+
+
 class CurrentUserResponse(BaseModel):
     """Public profile of the authenticated UserAccount."""
 

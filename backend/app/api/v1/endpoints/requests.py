@@ -25,7 +25,7 @@ import string
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy import func, select
@@ -80,6 +80,7 @@ DEFAULT_CATEGORY_ITEMS: dict[str, tuple[str, str]] = {
 }
 
 _TRACKING_ALPHABET = string.ascii_uppercase + string.digits
+_CACHE_NO_STORE = "no-store"
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -99,19 +100,20 @@ def _strict_turkey_bounds_enabled() -> bool:
 
 
 def _validate_geo_bounds(latitude: float, longitude: float) -> None:
-    if _strict_turkey_bounds_enabled():
-        if not (TR_LAT_MIN <= latitude <= TR_LAT_MAX) or not (
-            TR_LON_MIN <= longitude <= TR_LON_MAX
-        ):
-            raise APIError(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                code="ERR_GEO_OUT_OF_BOUNDS",
-                message=(
-                    "Coordinates fall outside Türkiye operational boundaries "
-                    f"(lat {TR_LAT_MIN}..{TR_LAT_MAX}, lon {TR_LON_MIN}..{TR_LON_MAX})."
-                ),
-                details={"latitude": latitude, "longitude": longitude},
-            )
+    if not _strict_turkey_bounds_enabled():
+        return
+    out_of_lat = not (TR_LAT_MIN <= latitude <= TR_LAT_MAX)
+    out_of_lon = not (TR_LON_MIN <= longitude <= TR_LON_MAX)
+    if out_of_lat or out_of_lon:
+        raise APIError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="ERR_GEO_OUT_OF_BOUNDS",
+            message=(
+                "Coordinates fall outside Türkiye operational boundaries "
+                f"(lat {TR_LAT_MIN}..{TR_LAT_MAX}, lon {TR_LON_MIN}..{TR_LON_MAX})."
+            ),
+            details={"latitude": latitude, "longitude": longitude},
+        )
 
 
 def _hash_tracking_code(tracking_code: str) -> str:
@@ -139,6 +141,18 @@ def _quantize_kvkk_coord(coord: float | Decimal) -> float:
     return round(round(val / 0.005) * 0.005, 4)
 
 
+def _get_active_zone_or_404(session: Session, zone_id: uuid.UUID) -> AidZone:
+    zone = session.get(AidZone, zone_id)
+    if zone is None or zone.status != "ACTIVE":
+        raise APIError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="ERR_ZONE_NOT_FOUND",
+            message="Specified aid zone does not exist or is inactive.",
+            details={"zone_id": str(zone_id)},
+        )
+    return zone
+
+
 def _resolve_zone_id(
     session: Session,
     explicit_zone_id: Optional[uuid.UUID],
@@ -146,15 +160,7 @@ def _resolve_zone_id(
     longitude: float,
 ) -> Optional[uuid.UUID]:
     if explicit_zone_id is not None:
-        zone = session.get(AidZone, explicit_zone_id)
-        if zone is None or zone.status != "ACTIVE":
-            raise APIError(
-                status_code=status.HTTP_404_NOT_FOUND,
-                code="ERR_ZONE_NOT_FOUND",
-                message="Specified aid zone does not exist or is inactive.",
-                details={"zone_id": str(explicit_zone_id)},
-            )
-        return zone.id
+        return _get_active_zone_or_404(session, explicit_zone_id).id
 
     active_zones = session.scalars(
         select(AidZone).where(AidZone.status == "ACTIVE")
@@ -183,6 +189,19 @@ def _serialize_triage(triage_row: Optional[TriageScore]) -> Optional[TriageSumma
     )
 
 
+def _serialize_lines(req: AidRequest) -> list[AidRequestLineOut]:
+    return [
+        AidRequestLineOut(
+            id=line.id,
+            category=line.category,
+            item_name=line.item_name,
+            quantity=float(line.quantity),
+            unit=line.unit,
+        )
+        for line in req.lines
+    ]
+
+
 def _serialize_detail(req: AidRequest) -> AidRequestDetailOut:
     return AidRequestDetailOut(
         id=req.id,
@@ -200,16 +219,7 @@ def _serialize_detail(req: AidRequest) -> AidRequestDetailOut:
         longitude=float(req.longitude),
         has_contact_phone=req.contact_phone_encrypted is not None,
         triage=_serialize_triage(req.triage_score),
-        items=[
-            AidRequestLineOut(
-                id=line.id,
-                category=line.category,
-                item_name=line.item_name,
-                quantity=float(line.quantity),
-                unit=line.unit,
-            )
-            for line in req.lines
-        ],
+        items=_serialize_lines(req),
         submitted_at=_ensure_utc(req.submitted_at),
     )
 
@@ -246,6 +256,158 @@ def _lookup_idempotency_replay(
     db.delete(existing_idem)
     db.flush()
     return None
+
+
+def _attach_request_lines(
+    db: Session,
+    aid_request: AidRequest,
+    payload: AidRequestCreateInput,
+) -> None:
+    if payload.items:
+        for item in payload.items:
+            db.add(
+                AidRequestLine(
+                    request_id=aid_request.id,
+                    category=item.category or payload.category,
+                    item_name=item.item_name,
+                    quantity=item.quantity,
+                    unit=item.unit,
+                )
+            )
+        return
+
+    default_name, default_unit = DEFAULT_CATEGORY_ITEMS[payload.category]
+    default_qty = (
+        Decimal("1")
+        if payload.category == "SEARCH_AND_RESCUE"
+        else Decimal(str(payload.affected_people))
+    )
+    db.add(
+        AidRequestLine(
+            request_id=aid_request.id,
+            category=payload.category,
+            item_name=default_name,
+            quantity=default_qty,
+            unit=default_unit,
+        )
+    )
+
+
+def _commit_request_with_idempotency(
+    db: Session,
+    *,
+    idempotency_key: Optional[str],
+    payload_hash: str,
+    receipt: AidRequestCreatedReceipt,
+    now: datetime,
+) -> AidRequestCreatedReceipt:
+    if idempotency_key is not None:
+        db.add(
+            IdempotencyRecord(
+                actor_scope="PUBLIC",
+                http_method="POST",
+                path="/api/v1/requests",
+                idempotency_key=idempotency_key,
+                payload_hash=payload_hash,
+                result=receipt.model_dump(mode="json"),
+                expires_at=now + timedelta(hours=24),
+            )
+        )
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key is not None:
+            replayed = _lookup_idempotency_replay(
+                db, idempotency_key, payload_hash, now
+            )
+            if replayed is not None:
+                return replayed
+        raise
+
+    return receipt
+
+
+def _validate_enum_query_param(
+    raw_value: Optional[str],
+    allowed_values: tuple[str, ...],
+    *,
+    error_code: str,
+    field_name: str,
+) -> Optional[str]:
+    if raw_value is None:
+        return None
+    normalized = raw_value.strip().upper()
+    if normalized not in allowed_values:
+        raise APIError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code=error_code,
+            message=f"Unsupported {field_name} '{raw_value}'.",
+        )
+    return normalized
+
+
+def _build_request_list_filters(
+    *,
+    category: Optional[str],
+    lifecycle_state: Optional[str],
+    review_status: Optional[str],
+    zone_id: Optional[uuid.UUID],
+    min_priority: Optional[int],
+) -> list[Any]:
+    filters: list[Any] = []
+    cat_upper = _validate_enum_query_param(
+        category,
+        AID_CATEGORIES,
+        error_code="ERR_INVALID_CATEGORY",
+        field_name="category",
+    )
+    if cat_upper is not None:
+        filters.append(AidRequest.category == cat_upper)
+
+    state_upper = _validate_enum_query_param(
+        lifecycle_state,
+        AID_REQUEST_STATES,
+        error_code="ERR_INVALID_STATE",
+        field_name="lifecycle_state",
+    )
+    if state_upper is not None:
+        filters.append(AidRequest.lifecycle_state == state_upper)
+
+    rev_upper = _validate_enum_query_param(
+        review_status,
+        REVIEW_STATUSES,
+        error_code="ERR_INVALID_REVIEW_STATUS",
+        field_name="review_status",
+    )
+    if rev_upper is not None:
+        filters.append(AidRequest.review_status == rev_upper)
+
+    if zone_id is not None:
+        filters.append(AidRequest.zone_id == zone_id)
+    if min_priority is not None:
+        filters.append(TriageScore.priority_score >= min_priority)
+    return filters
+
+
+def _load_request_or_404(db: Session, request_id: uuid.UUID) -> AidRequest:
+    req = db.scalar(
+        select(AidRequest)
+        .options(
+            selectinload(AidRequest.triage_score),
+            selectinload(AidRequest.lines),
+            selectinload(AidRequest.zone),
+        )
+        .where(AidRequest.id == request_id)
+    )
+    if req is None:
+        raise APIError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="ERR_REQUEST_NOT_FOUND",
+            message=f"Aid request '{request_id}' was not found.",
+        )
+    return req
 
 
 @router.post(
@@ -331,33 +493,7 @@ def submit_aid_request(
     db.add(aid_request)
     db.flush()
 
-    if payload.items:
-        for item in payload.items:
-            db.add(
-                AidRequestLine(
-                    request_id=aid_request.id,
-                    category=item.category or payload.category,
-                    item_name=item.item_name,
-                    quantity=item.quantity,
-                    unit=item.unit,
-                )
-            )
-    else:
-        default_name, default_unit = DEFAULT_CATEGORY_ITEMS[payload.category]
-        default_qty = (
-            Decimal("1")
-            if payload.category == "SEARCH_AND_RESCUE"
-            else Decimal(str(payload.affected_people))
-        )
-        db.add(
-            AidRequestLine(
-                request_id=aid_request.id,
-                category=payload.category,
-                item_name=default_name,
-                quantity=default_qty,
-                unit=default_unit,
-            )
-        )
+    _attach_request_lines(db, aid_request, payload)
 
     triage_record, triage_calc = TriageService.evaluate_and_attach(
         db,
@@ -388,6 +524,16 @@ def submit_aid_request(
         )
     )
 
+    duplicate_hint = (
+        DuplicateClusterHintOut(
+            primary_request_id=duplicate_match.primary_request_id,
+            distance_meters=duplicate_match.distance_meters,
+            confidence_score=duplicate_match.confidence_score,
+        )
+        if duplicate_match is not None
+        else None
+    )
+
     receipt = AidRequestCreatedReceipt(
         id=aid_request.id,
         tracking_code=tracking_code,
@@ -404,44 +550,17 @@ def submit_aid_request(
             rationale=triage_calc.rationale,
             computed_at=_ensure_utc(triage_record.computed_at),
         ),
-        duplicate_cluster=(
-            DuplicateClusterHintOut(
-                primary_request_id=duplicate_match.primary_request_id,
-                distance_meters=duplicate_match.distance_meters,
-                confidence_score=duplicate_match.confidence_score,
-            )
-            if duplicate_match is not None
-            else None
-        ),
+        duplicate_cluster=duplicate_hint,
         submitted_at=_ensure_utc(aid_request.submitted_at),
     )
 
-    if idempotency_key is not None:
-        db.add(
-            IdempotencyRecord(
-                actor_scope="PUBLIC",
-                http_method="POST",
-                path="/api/v1/requests",
-                idempotency_key=idempotency_key,
-                payload_hash=payload_hash,
-                result=receipt.model_dump(mode="json"),
-                expires_at=now + timedelta(hours=24),
-            )
-        )
-
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        if idempotency_key is not None:
-            replayed = _lookup_idempotency_replay(
-                db, idempotency_key, payload_hash, now
-            )
-            if replayed is not None:
-                return replayed
-        raise
-
-    return receipt
+    return _commit_request_with_idempotency(
+        db,
+        idempotency_key=idempotency_key,
+        payload_hash=payload_hash,
+        receipt=receipt,
+        now=now,
+    )
 
 
 @router.get(
@@ -477,41 +596,15 @@ def list_aid_requests(
     db: Session = Depends(get_db),
 ) -> AidRequestListOut:
     """Return paginated aid requests sorted highest triage priority first."""
-    response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = _CACHE_NO_STORE
 
-    filters = []
-    if category is not None:
-        cat_upper = category.strip().upper()
-        if cat_upper not in AID_CATEGORIES:
-            raise APIError(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                code="ERR_INVALID_CATEGORY",
-                message=f"Unsupported category '{category}'.",
-            )
-        filters.append(AidRequest.category == cat_upper)
-
-    if lifecycle_state is not None:
-        state_upper = lifecycle_state.strip().upper()
-        if state_upper not in AID_REQUEST_STATES:
-            raise APIError(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                code="ERR_INVALID_STATE",
-                message=f"Unsupported lifecycle_state '{lifecycle_state}'.",
-            )
-        filters.append(AidRequest.lifecycle_state == state_upper)
-
-    if review_status is not None:
-        rev_upper = review_status.strip().upper()
-        if rev_upper not in REVIEW_STATUSES:
-            raise APIError(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                code="ERR_INVALID_REVIEW_STATUS",
-                message=f"Unsupported review_status '{review_status}'.",
-            )
-        filters.append(AidRequest.review_status == rev_upper)
-
-    if zone_id is not None:
-        filters.append(AidRequest.zone_id == zone_id)
+    filters = _build_request_list_filters(
+        category=category,
+        lifecycle_state=lifecycle_state,
+        review_status=review_status,
+        zone_id=zone_id,
+        min_priority=min_priority,
+    )
 
     base_stmt = select(AidRequest).outerjoin(
         TriageScore, TriageScore.request_id == AidRequest.id
@@ -521,9 +614,6 @@ def list_aid_requests(
         .select_from(AidRequest)
         .outerjoin(TriageScore, TriageScore.request_id == AidRequest.id)
     )
-
-    if min_priority is not None:
-        filters.append(TriageScore.priority_score >= min_priority)
 
     if filters:
         base_stmt = base_stmt.where(*filters)
@@ -577,33 +667,11 @@ def review_aid_request(
     actor: Optional[UserAccount] = Depends(get_optional_coordinator),
 ) -> AidRequestDetailOut:
     """Approve (VERIFIED) or reject (REJECTED) an AidRequest prior to dispatch."""
-    response.headers["Cache-Control"] = "no-store"
-
-    req = db.scalar(
-        select(AidRequest)
-        .options(
-            selectinload(AidRequest.triage_score),
-            selectinload(AidRequest.lines),
-            selectinload(AidRequest.zone),
-        )
-        .where(AidRequest.id == request_id)
-    )
-    if req is None:
-        raise APIError(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="ERR_REQUEST_NOT_FOUND",
-            message=f"Aid request '{request_id}' was not found.",
-        )
+    response.headers["Cache-Control"] = _CACHE_NO_STORE
+    req = _load_request_or_404(db, request_id)
 
     if payload.zone_id is not None:
-        zone = db.get(AidZone, payload.zone_id)
-        if zone is None or zone.status != "ACTIVE":
-            raise APIError(
-                status_code=status.HTTP_404_NOT_FOUND,
-                code="ERR_ZONE_NOT_FOUND",
-                message="Specified aid zone does not exist or is inactive.",
-                details={"zone_id": str(payload.zone_id)},
-            )
+        zone = _get_active_zone_or_404(db, payload.zone_id)
         req.zone_id = zone.id
         req.zone = zone
 
@@ -695,16 +763,7 @@ def track_aid_request(
         approximate_latitude=_quantize_kvkk_coord(req.latitude),
         approximate_longitude=_quantize_kvkk_coord(req.longitude),
         priority_band=band,  # type: ignore[arg-type]
-        items=[
-            AidRequestLineOut(
-                id=line.id,
-                category=line.category,
-                item_name=line.item_name,
-                quantity=float(line.quantity),
-                unit=line.unit,
-            )
-            for line in req.lines
-        ],
+        items=_serialize_lines(req),
         submitted_at=_ensure_utc(req.submitted_at),
     )
 
@@ -725,19 +784,4 @@ def get_aid_request(
     db: Session = Depends(get_db),
 ) -> AidRequestDetailOut:
     """Return full detail for a specific ``AidRequest`` by UUID."""
-    req = db.scalar(
-        select(AidRequest)
-        .options(
-            selectinload(AidRequest.triage_score),
-            selectinload(AidRequest.lines),
-            selectinload(AidRequest.zone),
-        )
-        .where(AidRequest.id == request_id)
-    )
-    if req is None:
-        raise APIError(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="ERR_REQUEST_NOT_FOUND",
-            message=f"Aid request '{request_id}' was not found.",
-        )
-    return _serialize_detail(req)
+    return _serialize_detail(_load_request_or_404(db, request_id))
