@@ -255,4 +255,50 @@ describe('AflosApiClient end-to-end Sprint 3 & Sprint 4 flows', () => {
       })
     ).rejects.toThrow('Depo kapasitesi aşıldı');
   });
+
+  it('filters vehicles, time slots, inventory alerts, aid requests, and ascending audit logs in offline mode', async () => {
+    const vehicles = await apiClient.listVehicles({ available_only: true, vehicle_type: 'TRUCK' });
+    expect(vehicles.items.every((v) => v.vehicle_type === 'TRUCK')).toBe(true);
+
+    const targetZone = SEEDED_WAREHOUSES[0].zone_id;
+    const slots = await apiClient.listTimeSlots({ zone_id: targetZone, available_only: true });
+    expect(slots.items.every((s) => s.zone_id === targetZone && s.has_capacity)).toBe(true);
+
+    const alerts = await apiClient.listInventoryAlerts({
+      warehouse_id: SEEDED_WAREHOUSES[0].id,
+      zone_id: targetZone,
+      category: 'MEDICAL',
+    });
+    expect(alerts.threshold_percent).toBe(20.0);
+    expect(alerts.items.every((a) => a.category === 'MEDICAL')).toBe(true);
+
+    const filteredReqs = await apiClient.listAidRequests({
+      category: 'MEDICAL',
+      review_status: 'VERIFIED',
+      lifecycle_state: 'VERIFIED',
+    });
+    expect(filteredReqs.items.every((r) => r.category === 'MEDICAL')).toBe(true);
+
+    await apiClient.login({ email: 'admin@aflos.org', password: DEMO_PASSWORD });
+    const ascLogs = await apiClient.listAuditLogs({ page: 2, page_size: 2, sort_order: 'asc' });
+    expect(ascLogs.page).toBe(2);
+    expect(ascLogs.items.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('rejects invalid volume, missing warehouse, and release underflow mutations', async () => {
+    await apiClient.login({ email: 'warehouse.hatay@aflos.org', password: DEMO_PASSWORD });
+    const wh = SEEDED_WAREHOUSES[0];
+
+    await expect(
+      apiClient.reserveWarehouseCapacity(wh.id, { volume_m3: 0, reason: 'Zero' })
+    ).rejects.toThrow();
+
+    await expect(
+      apiClient.reserveWarehouseCapacity('non-existent-warehouse', { volume_m3: 5, reason: 'Missing' })
+    ).rejects.toThrow();
+
+    await expect(
+      apiClient.releaseWarehouseCapacity(wh.id, { volume_m3: 99999, reason: 'Underflow' })
+    ).rejects.toThrow();
+  });
 });
