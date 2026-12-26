@@ -1,22 +1,43 @@
 @startuml
-title Citizen aid request - baseline + SRS proposal
-actor Citizen
-participant "PWA Client" as Client
-participant "Need API" as API
-participant "Request Service" as Needs
-database PostgreSQL as DB
-participant "Triage (SRS proposed)" as Triage
-Citizen -> Client: Open form / allow GPS or use manual pin
-Citizen -> Client: Enter need items and submit
-Client -> API: POST /need-requests (Idempotency-Key)
-API -> Needs: Validate location and PII
-Needs -> DB: INSERT aid_request + request lines (transaction)
-DB --> Needs: request ID / PENDING_VERIFICATION
-opt SRS extension - not in current API
-Needs -> Triage: Score urgency and check duplicates
-Triage --> Needs: Proposed priority / duplicate cluster
+title Sequence 1 — Citizen Aid Request Intake, Deterministic Triage & KVKK Tracking (Implemented US-01, US-02)
+actor "Citizen / Reporter" as Citizen
+participant "React 19 SPA\n(CitizenRequestForm)" as SPA
+participant "FastAPI Router\n(endpoints/requests.py)" as API
+participant "TriageService\n(services/triage.py)" as Triage
+database "PostgreSQL 16 + PostGIS 3.4" as DB
+
+Citizen -> SPA: Fill category, headcount, vulnerability flags & GPS/pin
+SPA -> API: POST /api/v1/requests\n[Header: Idempotency-Key]
+API -> API: Validate Türkiye bounds\n(lat 35.80..42.20, lon 25.60..44.90) -> 400 ERR_GEO_OUT_OF_BOUNDS
+API -> DB: Lookup IdempotencyRecord (PUBLIC, POST, /api/v1/requests, key)
+alt Active 24h Idempotency Hit
+  alt Payload Hash Matches
+    DB --> API: Cached AidRequestCreatedReceipt
+    API --> SPA: 201 Created (Idempotent Replay)
+  else Payload Hash Mismatch
+    API --> SPA: 409 IDEMPOTENCY_CONFLICT
+  end
+else New Request
+  API -> DB: Match explicit zone_id or nearest ACTIVE AidZone (<= 150 km)
+  API -> Triage: find_spatial_duplicate(category, lat, lon, 50m / 6h)
+  Triage -> DB: Bounding-box scan on aid_request + Haversine filter
+  DB --> Triage: Candidate rows
+  Triage --> API: Optional DuplicateMatch (primary_request_id, distance, confidence)
+  API -> API: Generate AFLOS-TRK-XXXXXXXX + SHA-256 hash\nEncrypt contact_phone_encrypted (BYTEA)
+  API -> DB: INSERT aid_request (PENDING / PENDING_VERIFICATION) + aid_request_line(s)
+  API -> Triage: evaluate_and_attach(aid_request, severe_weather)
+  Triage -> DB: INSERT triage_score (priority 0-100, urgency 1.0-10.0, rationale)
+  API -> DB: INSERT audit_entry (AID_REQUEST_SUBMITTED)\n+ INSERT idempotency_record (expires_at = +24h)
+  DB --> API: COMMIT transaction
+  API --> SPA: 201 AidRequestCreatedReceipt\n(tracking_code, triage summary, duplicate_cluster)
+  SPA --> Citizen: Display AFLOS-TRK-XXXXXXXX & priority badge
 end
-Needs --> API: Created receipt
-API --> Client: 201 (PII masked)
-Client --> Citizen: Confirmation (tracking PIN proposed)
+
+== Anonymous KVKK Status Tracking ==
+Citizen -> SPA: Enter AFLOS-TRK-XXXXXXXX
+SPA -> API: GET /api/v1/requests/track/{tracking_code}
+API -> DB: SELECT aid_request WHERE tracking_token_hash = SHA-256(code)
+DB --> API: AidRequest + TriageScore + Lines
+API --> SPA: 200 AidRequestTrackingOut\n(coords quantized to 0.005° ~500m, zero PII)
+SPA --> Citizen: Show lifecycle status & approximate zone location
 @enduml

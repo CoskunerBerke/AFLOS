@@ -1,107 +1,175 @@
-# AFLOS — UML Structural and Behavioral Architecture (Sprint 2)
+# AFLOS — UML Structural & Behavioral Architecture (Sprint 4 Final Implemented Model)
 
-**Issue:** [#31 — UML Structural and Behavioral Diagrams](https://github.com/CoskunerBerke/AFLOS/issues/31)  
-**Architects:** `@kurdoglu25`, `@akgozmirza`  
-**Status:** **Review draft — proposed PostgreSQL schema; not an implemented service or approved database migration.**  
-**Notation:** UML 2.5-style class, interaction and state-machine views; ERD uses relational crow's-foot conventions (ERD is not itself an OMG UML diagram).
+**Issue:** [#76 — Verify Alembic/PostGIS Parity, Align C4/UML Diagrams & Author Architecture Defense](https://github.com/CoskunerBerke/AFLOS/issues/76) (superseding Sprint 2 [#31](https://github.com/CoskunerBerke/AFLOS/issues/31))  
+**Architects:** Hüseyin Zor (`@kurdoglu25`), Mirza Akgöz (`@akgozmirza`)  
+**Status:** **Sprint 4 Final Implemented Architecture (`v1.0.0` Readiness) — 100% parity with `backend/app/models/entities.py`, `backend/alembic/versions/0001_initial_aflos_schema.py`, and `backend/app/db/integrity.sql`.**  
+**Notation:** OMG UML 2.5.1 structural (Class), behavioral (Sequence), and finite-state (State Machine) diagrams, plus a PostgreSQL 16 + PostGIS 3.4 relational ERD.
 
-## 1. Source baselines and modeling rules
+---
 
-- Current interface baseline: [`api/openapi.yaml`](../../api/openapi.yaml), OpenAPI 3.1 draft; core need requests, zones, slots, atomic carrier booking, shipment lifecycle, handover and audit operations.
-- New Sprint 2 SRS: [`07-software-requirements-specification.md`](../requirements/07-software-requirements-specification.md) in Product Owner [PR #29](https://github.com/CoskunerBerke/AFLOS/pull/29); describes additional triage, warehouse, SMS, offline QR and sync functionality.
-- Sprint 2 backlog: [`06-refined-product-backlog.md`](../requirements/06-refined-product-backlog.md); classifies warehouse/SMS/QR capabilities as **Should Have**, while core booking, aid intake and audits are **Must Have**.
-- NFR: [`08-non-functional-requirements.md`](../requirements/08-non-functional-requirements.md); particularly NFR-PE-03, RA-03, SE-03, MP-01.
-- UI flows: [`09-user-flows-and-ui-spec.md`](../requirements/09-user-flows-and-ui-spec.md); citizen, warehouse, carrier, coordinator.
-- Existing architecture: [`c4_model.md`](c4_model.md), C4 levels 1–3 and proposed SRS extensions.
+## 1. Authoritative Implementation Baselines & Parity Rules
 
-**Conflict-management rule:** The Product Owner's Sprint 2 documents and OpenAPI v0.1.0 differ. The diagrams distinguish current API behavior from **proposed SRS extensions**. Never interpret this submission as proof that an API or PostgreSQL schema has been implemented. In particular, `/need-requests` exists while `/needs` is only specified in SRS; `/carrier-applications` performs direct atomic booking in OpenAPI, while SRS also describes coordinator-controlled warehouse allocation.
+Unlike the Sprint 2 draft (which modeled 15 proposed tables and deferred conflict resolution), this Sprint 4 model reflects the **actual implemented, migrated, and tested production schema** on `develop`:
 
-**Model consistency:** All 15 domain entities and their column names/types are declared in one model and carried *identically* into the Class Diagram, ERD and companion [`uml_schema_proposal.sql`](uml_schema_proposal.sql). Public UML methods are not database columns. The local IndexedDB queue is a client-side store and is intentionally **not** misrepresented as a PostgreSQL table.
+- **SQLAlchemy 2.0 ORM Models:** [`backend/app/models/base.py`](../../backend/app/models/base.py) (`NAMING_CONVENTION`, `GUID`, `JSONType`) and [`backend/app/models/entities.py`](../../backend/app/models/entities.py) (**16 ORM classes**, including `TriageScore` added in Sprint 3, plus semantic aliases `InventoryItem = StockItem` and `DispatchOrder = Shipment`).
+- **Alembic Migration & PostGIS DDL:** [`backend/alembic/versions/0001_initial_aflos_schema.py`](../../backend/alembic/versions/0001_initial_aflos_schema.py) and [`backend/alembic/env.py`](../../backend/alembic/env.py) (verified with `alembic current`, `alembic check` 0-drift, and `SELECT PostGIS_Version()` in CI `docker-check`).
+- **Concurrency & Relational Integrity:** [`backend/app/db/locks.py`](../../backend/app/db/locks.py) (4 lock services), [`backend/app/db/integrity.py`](../../backend/app/db/integrity.py) (ORM listeners & FSM maps), and [`backend/app/db/integrity.sql`](../../backend/app/db/integrity.sql) (PostgreSQL triggers & PL/pgSQL functions).
+- **REST API & Services:** [`backend/app/api/v1/router.py`](../../backend/app/api/v1/router.py) (8 endpoint modules, 22 domain endpoints; plus `GET /api/v1/health` in `main.py` = 23 `/api/v1` endpoints) and [`backend/app/services/`](../../backend/app/services/) (6 domain services).
+- **Companion Architecture Docs:** [`c4_model.md`](c4_model.md), [`db_integrity_and_concurrency.md`](db_integrity_and_concurrency.md), and [`uml_schema_proposal.sql`](uml_schema_proposal.sql).
 
-### Legend
+### Color & Notation Legend
 
-- **Blue:** baseline domain entity or relationship needed for the OpenAPI-driven model.
-- **Amber:** SRS-only entity or behavior (warehouse/physical stock).
-- **Purple:** combined baseline and SRS fields, awaiting reconciliation.
-- `PK` primary key; `FK` foreign key; `0..*` optional many; `1` one; `0..1` optional one.
+- **Blue (`#1D4ED8` / `#EFF6FF`):** Core operational entities (`UserAccount`, `AidZone`, `AidRequest`, `AidRequestLine`, `AidNeed`, `TimeSlot`, `Vehicle`, `Shipment`, `ShipmentItem`).
+- **Cyan (`#0284C7` / `#E0F2FE`):** Deterministic algorithmic triage entity (`TriageScore`, 1:1 with `AidRequest`).
+- **Green (`#15803D` / `#F0FDF4`):** Warehouse `m³` capacity & physical stock soft-lock entities (`Warehouse`, `StockItem`, `StockReservation`) and PostgreSQL/PostGIS locks.
+- **Purple (`#7C3AED` / `#F5F3FF`):** Governance, verification & replay ledger (`HandoverProof`, `AuditEntry`, `IdempotencyRecord`).
+- **Dashed Amber (`#D97706` / `#FEF3C7`):** Post-v1.0 roadmap scope only (never claimed as implemented).
 
-## 2. UML Class Diagram — domain structure and behavior
+---
 
-![AFLOS UML Class Diagram](diagrams/uml_class.svg)
+## 2. UML Class Diagram — Implemented Domain Model (16 ORM Entities)
 
-Editable UML source: [`uml_class.puml`](diagrams/uml_class.puml) · Graphviz render source: [`uml_class.dot`](diagrams/uml_class.dot).
+![AFLOS Sprint 4 UML Class Diagram](diagrams/uml_class.svg)
 
-**Responsibilities:** `AidRequest` captures citizen submissions, and `AidRequestLine` holds itemized demand; `AidZone` owns `AidNeed` target quantities and `TimeSlot` reservations. `Shipment` and `ShipmentItem` represent carrier bookings and actual handover reconciliation. The proposed `Warehouse`/`StockItem`/`StockReservation` model holds **physical stock**, distinct from pledged aid need quotas. `HandoverProof` records verification *metadata* but never stores raw secret codes. `AuditEntry` and `IdempotencyRecord` support governance and replay safety.
+Editable UML source: [`uml_class.puml`](diagrams/uml_class.puml) · Graphviz DOT source: [`uml_class.dot`](diagrams/uml_class.dot)
 
-The diagram lists private attributes (`-`) and public domain operations (`+`); methods represent **proposed responsibilities**, not implemented code.
+### 2.1 Implemented Entity Inventory & Semantic Aliases
 
-## 3. Entity-Relationship Diagram — PostgreSQL logical schema
+| Package | ORM Class (`__tablename__`) | Aliases / Stereotypes | Key Implemented Properties & Invariants |
+| :--- | :--- | :--- | :--- |
+| **Access & Governance** | `UserAccount` (`user_account`) | 6 RBAC Roles | `email` `UNIQUE`, `role CHECK` (`REPORTER`, `CARRIER`, `FIELD_STAFF`, `WAREHOUSE_STAFF`, `COORDINATOR`, `ADMIN`) |
+| **Access & Governance** | `HandoverProof` (`handover_proof`) | Last-Mile Proof | `proof_method` (`PLATE_CODE \| SIGNED_QR`), `proof_hash`, `server_verified` |
+| **Access & Governance** | `AuditEntry` (`audit_entry`) | `<<append-only>>` | Blocked from `UPDATE`/`DELETE` via ORM listener (`ImmutableAuditError`) & PG trigger (`42501`) |
+| **Access & Governance** | `IdempotencyRecord` (`idempotency_record`) | 24h Replay Ledger | Composite `UNIQUE ux_idempotency_request(actor_scope, http_method, path, idempotency_key)` |
+| **Intake, Triage & Zones** | `AidZone` (`aid_zone`) | `<<PostGIS GiST>>` | `name UNIQUE`, WGS-84 `CHECK`, `status` (`ACTIVE \| DEACTIVATED`) |
+| **Intake, Triage & Zones** | `AidRequest` (`aid_request`) | `<<PostGIS GiST, 6-State FSM>>` | `category`, `affected_people >= 1`, vulnerability flags, `contact_phone_encrypted` (`BYTEA`), `tracking_token_hash UNIQUE`, `review_status`, `lifecycle_state` |
+| **Intake, Triage & Zones** | `AidRequestLine` (`aid_request_line`) | `CASCADE` Child | `quantity > 0`, 7 Sphere categories |
+| **Intake, Triage & Zones** | `TriageScore` (`triage_score`) | `<<US-02 1:1>>` | `request_id UNIQUE CASCADE`, `priority_score` (`0..100`), `urgency_score` (`1.0..10.0`), `rationale` |
+| **Intake, Triage & Zones** | `AidNeed` (`aid_need`) | Optimistic `version` | Property `open_deficit`; `CHECK reserved + delivered <= required` |
+| **Warehouses & Stock** | `Warehouse` (`warehouse`) | `<<PostGIS GiST, US-10>>` | Properties `available_capacity_m3`, `occupancy_ratio`; `CHECK used_capacity_m3 <= max_capacity_m3`, `version` |
+| **Warehouses & Stock** | `StockItem` (`stock_item`) | Alias: **`InventoryItem`** | Property `available_quantity`; `CHECK reserved_quantity <= on_hand_quantity`, `unit_volume_m3 > 0`, `version` |
+| **Warehouses & Stock** | `StockReservation` (`stock_reservation`) | `REQ-FR-204` Soft-Lock | `quantity > 0`, `status` (`ACTIVE \| RELEASED \| CONSUMED`) |
+| **Fleet, Slots & Dispatch** | `TimeSlot` (`time_slot`) | Arrival Quota Lock | Property `has_capacity`; `CHECK starts_at < ends_at`, `0 <= assigned_vehicles <= max_vehicles`, `version` |
+| **Fleet, Slots & Dispatch** | `Vehicle` (`vehicle`) | US-04 Fleet | `license_plate UNIQUE`, `vehicle_type` (4 types), `capacity_kg > 0`, `capacity_m3 > 0` |
+| **Fleet, Slots & Dispatch** | `Shipment` (`shipment`) | Alias: **`DispatchOrder`**, `<<7-State FSM>>` | 5 FKs (`carrier`, `vehicle`, `target_zone`, `time_slot`, optional `source_warehouse`), `status` (`ASSIGNED` default) |
+| **Fleet, Slots & Dispatch** | `ShipmentItem` (`shipment_item`) | `CASCADE` Child | `pledged_quantity > 0`, `actual_delivered_quantity >= 0` |
 
-![AFLOS PostgreSQL ERD](diagrams/uml_erd.svg)
+---
 
-Editable ERD source: [`uml_erd.dot`](diagrams/uml_erd.dot). Companion candidate PostgreSQL DDL: [`uml_schema_proposal.sql`](uml_schema_proposal.sql).
+## 3. Entity-Relationship Diagram — PostgreSQL 16 + PostGIS 3.4 Physical Schema
 
-### 3.1 Schema consistency and key rules
+![AFLOS PostgreSQL 16 + PostGIS 3.4 ERD](diagrams/uml_erd.svg)
 
-- **100% *internal artifact* column consistency:** every `Class.attribute` in the diagram corresponds to exactly one `table.column` in the SQL and ERD. SQL keys, FKs, nullable constraints and database types use the same canonical definition.
-- `aid_request.review_status`: current OpenAPI verification statuses `PENDING_VERIFICATION`, `VERIFIED`, `REJECTED`. `aid_request.lifecycle_state`: **proposed separate operational workflow projection**, not an existing OpenAPI field.
-- `shipment.status` remains strictly `CONFIRMED`, `IN_TRANSIT`, `DELIVERED`, `CANCELLED`, `NO_SHOW`. Do **not** copy `AidRequest` status labels into shipment state.
-- `aid_need.reserved_quantity` is *pledged need coverage*. `stock_item.on_hand_quantity` and `stock_item.reserved_quantity` are physical warehouse stock. They are not interchangeable.
-- Time-slot and need allocations require atomic transactions with row locks to prevent `409` race-condition violations; field handover quantities are reconciled on the **server** once. Public PII is redacted; no raw delivery code should be stored in audit records.
-- `IdempotencyRecord` deduplicates HTTP replay by actor scope, method, path and idempotency key; the SRS offline client queue is stored in **IndexedDB**, not in this PostgreSQL schema.
-- This SQL is a proposed **design artifact**. No actual migrations have been supplied; **100% alignment with an implemented production schema cannot yet be claimed**. It must be reviewed with the DevOps/database owner.
+Editable ERD source: [`uml_erd.dot`](diagrams/uml_erd.dot) · Synchronized PostgreSQL/PostGIS DDL: [`uml_schema_proposal.sql`](uml_schema_proposal.sql)
 
-## 4. Behavioral Sequence 1 — citizen aid request and GPS reporting
+### 3.1 Schema Parity & Integrity Summary (Revision `0001`)
 
-![Citizen aid request sequence](diagrams/uml_sequence_citizen_request.svg)
+| Schema Dimension | Count / Specification | Source Verification |
+| :--- | :--- | :--- |
+| **Tables** | **16** relational tables (`alembic_version` managed by Alembic) | `0001_initial_aflos_schema.py` & `entities.py` |
+| **Foreign Keys & `ON DELETE`** | **21 FKs** total: **14 `RESTRICT`** (operational protection), **3 `CASCADE`** (`aid_request_line`, `triage_score`, `shipment_item`), **4 `SET NULL`** (`warehouse.zone_id`, `aid_request.reporter_id`, `aid_request.zone_id`, `audit_entry.actor_id`) | `0001_initial_aflos_schema.py` |
+| **`UNIQUE` & `CHECK` Constraints** | **7 `UNIQUE`** constraints + **47 `CHECK`** domain/capacity/coordinate constraints under standardized `NAMING_CONVENTION` | `base.py`, `entities.py`, `uml_schema_proposal.sql` |
+| **B-Tree Indexes** | **26 explicit B-Tree indexes** covering all FK columns plus query composites (`ix_request_review_zone`, `ix_aid_request_category_submitted`, `ix_triage_score_priority`, `ix_slot_zone`, `ix_shipment_zone`, `ix_audit_entity`, `ix_idempotency_record_expires_at`) | `0001_initial_aflos_schema.py` |
+| **PostGIS Spatial Indexes (`NFR-PE-03`)** | **3 SRID 4326 GiST functional indexes**: `ix_aid_zone_location_gist`, `ix_warehouse_location_gist`, `ix_aid_request_location_gist` (`CREATE EXTENSION IF NOT EXISTS postgis`) | `0001_initial_aflos_schema.py`, `alembic/env.py` |
+| **PostgreSQL Triggers (3)** | `trg_audit_entry_immutable`, `trg_aid_request_state_guard`, `trg_shipment_status_guard` | `integrity.sql`, `0001_initial_aflos_schema.py` |
+| **PL/pgSQL Functions (5)** | `aflos_prevent_audit_mutation()`, `aflos_guard_aid_request_state()`, `aflos_guard_shipment_status()`, `aflos_reserve_warehouse_capacity(UUID, NUMERIC)`, `aflos_reserve_stock_item(UUID, NUMERIC)` | `integrity.sql`, `0001_initial_aflos_schema.py` |
+| **Cross-Dialect Portability** | `GUID` -> PG `UUID` / SQLite `CHAR(36)`; `JSONType` -> PG `JSONB` / SQLite `JSON`; `alembic/env.py` executes `SET LOCAL search_path TO public` and excludes PostGIS catalog tables (`spatial_ref_sys`, `tiger`, `topology`) | `base.py`, `alembic/env.py` |
 
-Editable UML: [`uml_sequence_citizen_request.puml`](diagrams/uml_sequence_citizen_request.puml).
+---
 
-**Source mapping:** SRS FR-101/102/103/104/106, UI Flow PER-01, backlog US-01/02, existing `POST /need-requests`. Citizen location consent/manual pin comes before submission. `PENDING_VERIFICATION` is the persisted baseline review status. Automated scoring/duplicate clustering and tracking PIN are **SRS extensions**, not already supported OpenAPI responses.
+## 4. Behavioral Sequence 1 — Citizen Aid Request Intake, Triage & KVKK Tracking
 
-## 5. Behavioral Sequence 2 — aid allocation, physical stock and field dispatch
+![Sequence 1 — Citizen Aid Request Intake, Triage & KVKK Tracking](diagrams/uml_sequence_citizen_request.svg)
 
-![Allocation, stock and dispatch sequence](diagrams/uml_sequence_alloc_dispatch.svg)
+Editable PlantUML source: [`uml_sequence_citizen_request.puml`](diagrams/uml_sequence_citizen_request.puml)
 
-Editable UML: [`uml_sequence_alloc_dispatch.puml`](diagrams/uml_sequence_alloc_dispatch.puml).
+**Implemented Flow (`backend/app/api/v1/endpoints/requests.py`, `backend/app/services/triage.py`):**
+1. Citizen fills the intake form (`CitizenRequestForm.tsx`) and submits `POST /api/v1/requests` with optional `Idempotency-Key`.
+2. Backend validates coordinates against Türkiye operational bounds (`lat 35.80..42.20`, `lon 25.60..44.90`; rejects outside coordinates with `400 ERR_GEO_OUT_OF_BOUNDS`).
+3. If `Idempotency-Key` is supplied, backend checks `idempotency_record` (`ux_idempotency_request`, 24h TTL): matching SHA-256 payload hashes immediately replay the cached `201 AidRequestCreatedReceipt`, while mismatched payloads return `409 IDEMPOTENCY_CONFLICT`.
+4. Backend resolves `zone_id` (explicit active zone or auto-matched nearest active `AidZone` within `150 km`) and runs `TriageService.find_spatial_duplicate()` (`50 m` Haversine radius, `6 h` window, same category).
+5. Backend generates a collision-free `AFLOS-TRK-XXXXXXXX` token, stores only its SHA-256 hash (`tracking_token_hash`), encrypts `contact_phone` into `contact_phone_encrypted` (`BYTEA`), inserts `aid_request` (`PENDING` / `PENDING_VERIFICATION`) + `aid_request_line`(s), attaches deterministic `TriageScore` (`priority_score` `0–100`, `urgency_score` `1.0–10.0`, rationale), appends an `AuditEntry` (`AID_REQUEST_SUBMITTED`), and commits atomically with `IdempotencyRecord`.
+6. Subsequent anonymous tracking via `GET /api/v1/requests/track/{tracking_code}` hashes the token with SHA-256, omits all PII/phone data, and quantizes coordinates to `0.005°` (~500m grid) for KVKK privacy.
 
-**Source mapping:** SRS FR-204, FR-301/302, FR-201/203, backlog US-04/05/06/07. This sequence shows the existing atomic booking rule (`POST /standby-fleet/{standbyId}/assign` / `CONFIRMED`) alongside proposed warehouse physical stock reservations. `StockItem.on_hand_quantity` decreases only upon confirmed physical release/loading; booking alone holds reserved quantities. Departure uses `PATCH /shipments/{shipmentId}/status`, which changes `CONFIRMED` to `IN_TRANSIT` without reserving twice. For coordinator-originated dispatch, the specified route is `POST /standby-fleet/{standbyId}/assign` (COORDINATOR); self-service `POST /carrier-applications` is CARRIER-only. The subsequent departure PATCH is performed by the carrier.
+---
 
-## 6. Behavioral Sequence 3 — telecommunication blackout and offline queue replay
+## 5. Behavioral Sequence 2 — Coordinator Dispatch, Concurrency Locks & Mission Settlement
 
-![Telecom blackout and offline replay sequence](diagrams/uml_sequence_offline_sync.svg)
+![Sequence 2 — Coordinator Dispatch, Concurrency Locks & Mission Settlement](diagrams/uml_sequence_alloc_dispatch.svg)
 
-Editable UML: [`uml_sequence_offline_sync.puml`](diagrams/uml_sequence_offline_sync.puml).
+Editable PlantUML source: [`uml_sequence_alloc_dispatch.puml`](diagrams/uml_sequence_alloc_dispatch.puml)
 
-**Source mapping:** SRS FR-304/405, NFR-RA-03 (500 queued actions and <= 5 second sync target after reconnection), NFR-SE-03, UI Flow PER-01/02 and backlog US-08/09. An offline client places a command in IndexedDB with a stable replay key; network restoration triggers authenticated retries; a 409 conflict must remain available for safe manual reconciliation. A local QR/receipt is not canonical server delivery until successful sync acknowledgement. **Offline sync and signed QR payload endpoints are new SRS designs, not current OpenAPI v0.1.0 behavior.** The current connected-coordinator `/handover/fallback` is not offline sync.
+**Implemented Flow (`endpoints/dispatch.py`, `endpoints/warehouses.py`, `services/dispatch_service.py`, `services/warehouse_capacity_service.py`, `db/locks.py`):**
+1. **US-04 Atomic Dispatch Creation (`POST /api/v1/dispatch`):** Authorized `COORDINATOR`/`ADMIN` assigns a vehicle, carrier, active `AidZone`, `TimeSlot`, optional `source_warehouse_id`, optional `aid_request_id`, and supply items. Within one ACID transaction:
+   - `TimeSlotLockService.book_vehicle_slot()` locks the slot (`FOR UPDATE` + `version` CAS) and increments `assigned_vehicles`.
+   - `AidNeedLockService.reserve_need()` atomically reserves each item's need deficit (`reserved + delivered + qty <= required`).
+   - When `stock_item_id` is supplied, `StockReservationLockService.reserve_stock()` soft-locks physical stock (`reserved + qty <= on_hand`), creates an `ACTIVE` `StockReservation`, and logs `STOCK_RESERVED`.
+   - If `aid_request_id` is provided, `AidRequest.lifecycle_state` advances `VERIFIED -> DISPATCHED` (enforced by FSM guard).
+   - An immutable `AuditEntry` (`DISPATCH_CREATED`) is appended; any `409` contention/overflow rolls back the entire transaction.
+2. **US-10 Warehouse `m³` Capacity Control (`POST /api/v1/warehouses/{id}/capacity/reserve|release` & `/capacity/transfer`):** `WarehouseCapacityLockService` serializes volume updates via `SELECT ... FOR UPDATE` + `version` CAS (`used + delta <= max_capacity_m3`). Transfers pre-lock both warehouses in strictly **ascending UUID order** to mathematically eliminate cyclic deadlocks.
+3. **US-05 Mission Status Settlement (`PATCH /api/v1/missions/{id}/status`):** Enforces `CARRIER` mission ownership and `SHIPMENT_TRANSITIONS` FSM rules:
+   - On `DELIVERED`: consumes `ACTIVE` `StockReservation`s (`on_hand -= qty`, `reserved -= qty`), settles `AidNeed` via `AidNeedLockService.confirm_delivery()`, and persists `HandoverProof` (`PLATE_CODE` or `SIGNED_QR`, `server_verified=true`) when proof metadata is supplied.
+   - On `CANCELLED` or `NO_SHOW`: releases the booked `TimeSlot` vehicle slot and releases all `ACTIVE` `StockReservation`s back into available warehouse stock.
+   - Appends `AuditEntry` (`SHIPMENT_STATUS_UPDATED`) atomically.
 
-## 7. Aid Request State Machine (distinct from Shipment lifecycle)
+---
 
-![Aid request state machine](diagrams/uml_aid_request_state.svg)
+## 6. Behavioral Sequence 3 — Idempotent Replay, Handover Proof & Audit Immutability
 
-Editable UML: [`uml_aid_request_state.puml`](diagrams/uml_aid_request_state.puml) · Graphviz source: [`uml_aid_request_state.dot`](diagrams/uml_aid_request_state.dot).
+![Sequence 3 — Idempotent Replay, Handover Proof & Audit Immutability](diagrams/uml_sequence_offline_sync.svg)
 
-Required path: **Pending → Verified → Dispatched → Delivered → Archived**. Exceptional rejection path also shown. Operational transitions correspond to coordinator verification, shipment movement, accepted delivery events and archival. These are conceptual *AidRequest lifecycle* states, **not** the shipped OpenAPI `NeedRequest.status` enumeration; the proposed `lifecycle_state` column is included explicitly in both class and ERD/SQL to document this new requirement. `Delivered` may be entered only after the authoritative backend acknowledges sufficient fulfillment, never solely from offline device input. Shipment and request states must not be conflated.
+Editable PlantUML source: [`uml_sequence_offline_sync.puml`](diagrams/uml_sequence_offline_sync.puml)
 
-## 8. Traceability and acceptance checks
+This behavioral view clearly separates **Sprint 4 implemented resilience mechanisms** from **Post-v1.0 offline PWA roadmap items**:
 
-| Issue #31 deliverable | Evidence | Acceptance notes |
-|---|---|---|
-| Class Diagram | `uml_class.svg` and `.puml` | 15 entity classes with visibility, attributes, public operations, FK relationships and multiplicity notation |
-| PostgreSQL ERD | `uml_erd.svg` and `.dot` | 15 tables, typed PK/FK, companion SQL DDL and CHECK/UNIQUE constraints |
-| Sequence 1 | `uml_sequence_citizen_request.svg` and `.puml` | GPS capture, request persistence, proposed triage/confirmation |
-| Sequence 2 | `uml_sequence_alloc_dispatch.svg` and `.puml` | Atomic booking, physical stock reservation/release, actual dispatch |
-| Sequence 3 | `uml_sequence_offline_sync.svg` and `.puml` | Offline queue/replay, stable idempotency, safe server confirmation |
-| State Machine | `uml_aid_request_state.svg` and `.puml` | Required 5-stage path plus optional rejection; separate from shipment states |
+- **Implemented — Server-Side 24h Idempotency Ledger:** `POST /api/v1/requests` persists `IdempotencyRecord` keyed by `(actor_scope, http_method, path, idempotency_key)` with SHA-256 `payload_hash` verification, preventing duplicate aid records during flaky disaster connectivity retries.
+- **Implemented — Server-Verified `HandoverProof` & Append-Only Audit Immutability (`REQ-FR-404`):** Mission delivery persists `HandoverProof` (`PLATE_CODE`/`SIGNED_QR`) and `AuditEntry`. Any `UPDATE` or `DELETE` on `audit_entry` is rejected both in Python (`ImmutableAuditError` -> HTTP `409 IMMUTABLE_AUDIT`) and in PostgreSQL (`trg_audit_entry_immutable` -> `ERRCODE 42501`). Administrators query the audit trail read-only via `GET /api/v1/admin/audit-logs` with recursive sensitive-key redaction (`AuditService`) and `Cache-Control: no-store`.
+- **Implemented — Frontend Live/Demo Fallback:** `frontend/src/services/apiClient.ts` probes `GET /api/v1/health` (1500 ms timeout) and switches the UI smoothly to local seeded Demo Mode when the backend is unreachable.
+- **Post-v1.0 Roadmap (Not Implemented in Sprint 4):** Browser PWA Service Worker + IndexedDB offline mutation queue (`SRS FR-405`). Because the backend already implements `IdempotencyRecord` replay semantics, adding a browser IndexedDB replay client in a future release requires zero schema rework.
 
-### Known limitations and review items
+---
 
-- [x] Diagram image files generated for GitHub (no Mermaid rendering dependency).
-- [x] Class, ERD and DDL generated from one attribute definition, preventing naming drift.
-- [x] Current OpenAPI baseline and unimplemented SRS extensions explicitly distinguished.
-- [ ] Confirm `uml_schema_proposal.sql` with DevOps against any implemented PostgreSQL migration.
-- [ ] Product Owner to reconcile SRS/backlog with OpenAPI endpoints and request states.
-- [ ] Peer review of UML multiplicities, transaction boundaries, offline threat model and proposed DDL.
-- [ ] Approved Pull Request required before Issue #31 can be closed.
+## 7. Implemented Dual Finite State Machines (`AidRequest` & `Shipment`)
 
-**Note on standards:** UML class/sequence/state figures apply common OMG UML 2.5.1 conventions; ERD is a relational database model, not an OMG UML diagram. Editable PlantUML sources are provided but require rendering/semantic peer review before claiming fully certified OMG compliance. See [OMG UML 2.5.1](https://www.omg.org/spec/UML/2.5.1) for formal definitions.
+![AFLOS Dual Finite State Machines — AidRequest 6-State & Shipment 7-State](diagrams/uml_aid_request_state.svg)
+
+Editable UML source: [`uml_aid_request_state.puml`](diagrams/uml_aid_request_state.puml) · Graphviz DOT source: [`uml_aid_request_state.dot`](diagrams/uml_aid_request_state.dot)
+
+`AidRequest.lifecycle_state` and `Shipment.status` are **strictly separate** finite state machines enforced 1-to-1 by both `backend/app/db/integrity.py` (SQLAlchemy `before_update` listeners) and `backend/app/db/integrity.sql` / `0001_initial_aflos_schema.py` (PostgreSQL `BEFORE UPDATE` triggers raising `ERRCODE 23514`):
+
+### 7.1 `AidRequest.lifecycle_state` (6 States — `AID_REQUEST_TRANSITIONS`)
+
+| From State | Allowed Next States | Operational Trigger / Notes |
+| :--- | :--- | :--- |
+| **`PENDING`** | `VERIFIED`, `REJECTED` | `PATCH /api/v1/requests/{id}/review` (Coordinator verification or rejection) |
+| **`VERIFIED`** | `DISPATCHED`, `REJECTED`, `ARCHIVED` | `POST /api/v1/dispatch` (`aid_request_id`), late rejection, or manual archival |
+| **`DISPATCHED`** | `DELIVERED`, `VERIFIED` | Fulfillment confirmation (`DELIVERED`) or re-queue/revert back to `VERIFIED` |
+| **`DELIVERED`** | `ARCHIVED` | Case closure with immutable `AuditEntry` |
+| **`REJECTED`** | `ARCHIVED` | Rejected case archived |
+| **`ARCHIVED`** | *(terminal)* | No outgoing transitions permitted |
+
+### 7.2 `Shipment.status` / `DispatchOrder` (7 States — `SHIPMENT_TRANSITIONS`)
+
+| From State | Allowed Next States | Transactional Side Effects (`DispatchService.update_mission_status`) |
+| :--- | :--- | :--- |
+| **`ASSIGNED`** | `CONFIRMED`, `IN_TRANSIT`, `EN_ROUTE`, `CANCELLED` | Initial state on `POST /api/v1/dispatch`; `CANCELLED` releases slot & stock |
+| **`CONFIRMED`** | `IN_TRANSIT`, `EN_ROUTE`, `CANCELLED`, `NO_SHOW` | `CANCELLED` / `NO_SHOW` release `TimeSlot` vehicle quota & `StockReservation`s |
+| **`IN_TRANSIT`** | `DELIVERED`, `CANCELLED` | `DELIVERED` consumes stock, confirms `AidNeed` delivery & stores `HandoverProof`; `CANCELLED` releases slot & stock |
+| **`EN_ROUTE`** | `DELIVERED`, `CANCELLED` | Equivalent in-transit status alias; same settlement & cancellation guarantees |
+| **`DELIVERED`** | *(terminal)* | Immutable final state |
+| **`CANCELLED`** | *(terminal)* | Immutable final state |
+| **`NO_SHOW`** | *(terminal)* | Immutable final state |
+
+---
+
+## 8. Sprint 4 Traceability & Validation Summary
+
+| UML / ERD Deliverable | Files | Sprint 4 Verified Parity |
+| :--- | :--- | :--- |
+| **Domain Class Diagram** | `uml_class.svg`, `uml_class.puml`, `uml_class.dot` | 16 ORM classes (incl. `TriageScore`), exact column types & properties, `InventoryItem`/`DispatchOrder` aliases, all 21 FK associations |
+| **PostgreSQL/PostGIS ERD & DDL** | `uml_erd.svg`, `uml_erd.dot`, `uml_schema_proposal.sql` | 16 tables, 21 FKs (`RESTRICT`/`CASCADE`/`SET NULL`), 7 `UNIQUE`, 47 `CHECK`, 26 B-Tree + 3 SRID 4326 GiST indexes, 3 triggers, 5 PL/pgSQL functions |
+| **Sequence 1 (Intake & Triage)** | `uml_sequence_citizen_request.svg`, `.puml` | `POST /api/v1/requests`, Türkiye bounds, 24h `IdempotencyRecord`, `TriageService` 0–100 + 50m/6h duplicate check, `AFLOS-TRK-*` SHA-256 tracking |
+| **Sequence 2 (Dispatch & Locks)** | `uml_sequence_alloc_dispatch.svg`, `.puml` | `POST /api/v1/dispatch`, `POST /warehouses/*/capacity/*`, `PATCH /missions/{id}/status`, all 4 DB lock services (`locks.py`) |
+| **Sequence 3 (Replay & Audit)** | `uml_sequence_offline_sync.svg`, `.puml` | Implemented `IdempotencyRecord` + `HandoverProof` + `AuditEntry` immutability + `apiClient.ts` fallback clearly distinguished from Post-v1.0 PWA IndexedDB |
+| **Dual State Machines** | `uml_aid_request_state.svg`, `.puml`, `.dot` | `AidRequest` 6-state FSM + `Shipment` 7-state FSM matching `integrity.py` & `integrity.sql` 1-to-1 |
+| **Validation Report** | [`uml_validation_report.json`](uml_validation_report.json) | Machine-readable Sprint 4 parity inventory and XML validation summary |

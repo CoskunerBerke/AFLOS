@@ -1,17 +1,32 @@
 flowchart LR
-  Citizen["Citizen / Reporter (Person)"] -->|Reports needs / views maps| AFLOS["AFLOS (Software System)"]
-  Carrier["Carrier (Person)"] -->|Books and delivers| AFLOS
-  Staff["Field / Warehouse Staff (Person)"] -->|Receives stock / handover| AFLOS
-  Coord["Coordinator (Person)"] -->|Coordinates operations| AFLOS
-  Admin["Admin (Person)"] -->|Audit oversight| AFLOS
-  AFLOS -->|HTTPS map tiles| Map["OpenStreetMap (External System)"]
-  AFLOS -.->|SRS SMS intake| SMS["SMS Gateway (SRS target)"]
-  AFLOS -.->|SRS routing data| Roads["Road / Alert Feeds (SRS target)"]
+  subgraph Actors["6 RBAC Actors (entities.USER_ROLES)"]
+    Reporter["Citizen / Reporter (REPORTER)"]
+    Carrier["Carrier / Driver (CARRIER)"]
+    Field["Field Staff (FIELD_STAFF)"]
+    WhStaff["Warehouse Staff (WAREHOUSE_STAFF)"]
+    Coord["Crisis Coordinator (COORDINATOR)"]
+    Admin["System Administrator (ADMIN)"]
+  end
+
+  Reporter -->|Intake, tracking token, GIS map| AFLOS["AFLOS Platform<br/>React 19 + FastAPI + PostgreSQL 16 / PostGIS 3.4"]
+  Carrier -->|Assigned missions & status updates| AFLOS
+  Field -->|Field requests & handover verification| AFLOS
+  WhStaff -->|Warehouse m3 reserve/release/transfer| AFLOS
+  Coord -->|Triage review, dispatch, vehicles & slots| AFLOS
+  Admin -->|Redacted append-only audit logs| AFLOS
+
+  AFLOS -->|HTTPS WGS-84 tiles| OSM["OpenStreetMap Tile Servers (External)"]
+  CICD["GitHub Actions + SonarQube (CI/CD)"] -->|5-job CI, coverage & Alembic/PostGIS check| AFLOS
+  Deploy["Docker Compose / Render / Vercel"] -->|Runtime hosting| AFLOS
+
+  AFLOS -.->|Post-v1.0 Roadmap: FR-105| SMS["Cellular SMS Gateway (Roadmap)"]
+  AFLOS -.->|Post-v1.0 Roadmap: FR-303/305/402| Roads["Road Hazard / Telemetry Feeds (Roadmap)"]
+
   classDef person fill:#08427b,color:#fff,stroke:#08427b
-  classDef system fill:#1168bd,color:#fff,stroke:#084b8a
-  classDef external fill:#777,color:#fff,stroke:#555
-  classDef proposal fill:#fff1cf,color:#493f28,stroke:#b78e24,stroke-dasharray:5 4
-  class Citizen,Carrier,Staff,Coord,Admin person
+  classDef system fill:#1168bd,color:#fff,stroke:#0b4f94
+  classDef external fill:#475569,color:#fff,stroke:#334155
+  classDef roadmap fill:#fef3c7,color:#78350f,stroke:#d97706,stroke-dasharray:5 4
+  class Reporter,Carrier,Field,WhStaff,Coord,Admin person
   class AFLOS system
-  class Map external
-  class SMS,Roads proposal
+  class OSM,CICD,Deploy external
+  class SMS,Roads roadmap

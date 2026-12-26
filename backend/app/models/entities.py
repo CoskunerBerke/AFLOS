@@ -120,18 +120,18 @@ class UserAccount(Base):
         String(160), nullable=True, unique=True
     )
     role: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        server_default=func.now(),
+    )
     password_hash: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
     tc_kimlik_hash: Mapped[Optional[str]] = mapped_column(
         String(128), nullable=True, unique=True
     )
     contact_phone_encrypted: Mapped[Optional[bytes]] = mapped_column(
         LargeBinary, nullable=True
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=utcnow,
-        server_default=func.now(),
     )
 
     vehicles: Mapped[list[Vehicle]] = relationship(

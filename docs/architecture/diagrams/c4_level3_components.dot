@@ -1,40 +1,65 @@
 digraph G {
-graph [bgcolor="white", pad="0.22", nodesep="0.37", ranksep="0.88", fontname="Arial", fontsize=20, fontcolor="#132638", splines=polyline, outputorder=edgesfirst];
-node [shape=box, style="filled,rounded", color="#1f4d72", penwidth=1.2, fontname="Arial", fontsize=11, fontcolor="white", margin="0.22,0.16"];
-edge [fontname="Arial", fontsize=9, color="#60758b", fontcolor="#344b61", arrowsize=0.65, penwidth=1.12];
-graph [rankdir=TB, nodesep="0.26", ranksep="0.63", label="AFLOS | C4 Level 3 - Backend API (blue: baseline / yellow dashed: SRS goal)", labelloc=t];
-client [label="Web / Reverse Proxy\n[External to API]", fillcolor="#767d87"];
-subgraph cluster_api { label="Backend API application: logical components (not separate deployed microservices)"; style="rounded"; color="#7498b7"; bgcolor="#f6faff";
- router [label="API Adapter\nRouting / payload checks", fillcolor="#1168bd"];
- auth [label="Auth + RBAC\nOwnership / zone scope", fillcolor="#1168bd"];
- need [label="Need / Zone Service\nReports + slots", fillcolor="#1168bd"];
- booking [label="Booking / Dispatch\nQuota / reservations", fillcolor="#1168bd"];
- inventory [label="Item Quota Accounting\nRequired / reserved / delivered", fillcolor="#1168bd"];
- handover [label="Handover Service\nPlate + one-use code", fillcolor="#1168bd"];
- lifecycle [label="Shipment State Machine\n5 contract states", fillcolor="#1168bd"];
- board [label="Public KPIs / Map Read Model\nPrivacy-masked outputs", fillcolor="#1168bd"];
- audit [label="Audit + Idempotency\nAtomic event journal", fillcolor="#1168bd"];
- persist [label="Transactional Persistence\nRow locks / SQL", fillcolor="#34774e"];
- triage [label="Priority / Duplicate Triage\n[SRS goal: FR-103/104]", fillcolor="#fff1cf", color="#b78e24", fontcolor="#493f28", style="filled,dashed,rounded"];
- warehouse [label="Warehouse / Barcode Ledger\n[SRS goal: FR-201/203/205]", fillcolor="#fff1cf", color="#b78e24", fontcolor="#493f28", style="filled,dashed,rounded"];
- route [label="Route / Telemetry / Bottlenecks\n[SRS goal: FR-303/305/402]", fillcolor="#fff1cf", color="#b78e24", fontcolor="#493f28", style="filled,dashed,rounded"];
- sms [label="SMS Intake Adapter\n[SRS goal: FR-105]", fillcolor="#fff1cf", color="#b78e24", fontcolor="#493f28", style="filled,dashed,rounded"];
- sync [label="Offline Replay API / Conflict Rules\n[SRS goal: FR-405]", fillcolor="#fff1cf", color="#b78e24", fontcolor="#493f28", style="filled,dashed,rounded"];
- qr [label="Offline QR Verification Design\n[SRS goal: FR-304]", fillcolor="#fff1cf", color="#b78e24", fontcolor="#493f28", style="filled,dashed,rounded"];
- {rank=same; auth; need; booking; inventory; handover; lifecycle; board; audit;}
- {rank=same; triage; warehouse; route; sms; sync; qr;}
- router -> auth;router -> need;router -> booking;router -> handover;router -> board;router -> audit;
- booking -> inventory; handover -> inventory; booking -> lifecycle; handover -> lifecycle;
- need -> triage [style=dashed, color="#b78e24", label="Proposed scoring"];
- inventory -> warehouse [style=dashed, color="#b78e24", label="Physical stock extension"];
- booking -> route [style=dashed, color="#b78e24", label="Routing extension"];
- need -> sms [style=dashed, color="#b78e24"];
- handover -> qr [style=dashed, color="#b78e24"];
- router -> sync [style=dashed, color="#b78e24"];
- booking -> persist; handover -> persist; audit -> persist;
- need -> persist; inventory -> persist;
- }
-db [label="PostgreSQL\n[Outside API container]", shape=cylinder, style=filled, fillcolor="#34774e"];
-client -> router [label="JSON over HTTPS"];
-persist -> db [label="SQL / ACID", color="#60758b"];
+graph [bgcolor="white", pad="0.25", nodesep="0.24", ranksep="0.62", fontname="Arial", fontsize=19, fontcolor="#0f172a", splines=polyline, outputorder=edgesfirst];
+node [shape=box, style="filled,rounded", color="#1e3a8a", penwidth=1.2, fontname="Arial", fontsize=10, fontcolor="white", margin="0.18,0.12"];
+edge [fontname="Arial", fontsize=8.5, color="#475569", fontcolor="#334155", arrowsize=0.65, penwidth=1.1];
+graph [rankdir=TB, label="AFLOS | C4 Level 3 — FastAPI Backend Components (Sprint 4 Implemented Modular Monolith)", labelloc=t];
+
+edge_in [label="NGINX / Vercel Edge -> FastAPI App (app/main.py)\nCORS, Lifespan Seeder, Unified Error Envelope, /healthz", fillcolor="#475569", color="#334155"];
+
+subgraph cluster_backend {
+  label="FastAPI Modular Monolith (backend/app & backend/alembic)";
+  style="rounded"; color="#3b82f6"; bgcolor="#f8fafc";
+
+  subgraph cluster_routers {
+    label="API v1 Routers (backend/app/api/v1/endpoints/ — 8 modules, 22 domain endpoints)";
+    style="rounded"; color="#93c5fd"; bgcolor="#eff6ff";
+    r_auth [label="auth.py\nPOST /token\nGET /me", fillcolor="#1d4ed8"];
+    r_req [label="requests.py\nPOST/GET /requests\nPATCH /review, GET /track", fillcolor="#1d4ed8"];
+    r_map [label="map_layers.py\nGET /map/layers\nGeoJSON + privacy_blur", fillcolor="#1d4ed8"];
+    r_disp [label="dispatch.py\nPOST/GET /dispatch\nPATCH /missions/{id}/status", fillcolor="#1d4ed8"];
+    r_wh [label="warehouses.py\nGET /warehouses\nreserve/release/transfer", fillcolor="#1d4ed8"];
+    r_veh [label="vehicles.py\nGET /vehicles\nGET /vehicles/{id}", fillcolor="#1d4ed8"];
+    r_slot [label="time_slots.py\nGET /time-slots\nGET /time-slots/{id}", fillcolor="#1d4ed8"];
+    r_adm [label="admin.py\nGET /admin/audit-logs\n(ADMIN-only)", fillcolor="#1d4ed8"];
+  }
+
+  security [label="Security & RBAC Module (core/security.py + api/deps.py)\nStdlib HS256 JWT + X-API-Key + 6-Role require_roles() + Carrier Ownership", fillcolor="#7c3aed", color="#5b21b6"];
+
+  subgraph cluster_services {
+    label="Domain Services Layer (backend/app/services/ — 6 services)";
+    style="rounded"; color="#93c5fd"; bgcolor="#eff6ff";
+    s_triage [label="TriageService\n0-100 score + 50m/6h\nHaversine duplicate", fillcolor="#2563eb"];
+    s_disp [label="DispatchService\nAtomic US-04 dispatch\nUS-05 settle & proof", fillcolor="#2563eb"];
+    s_wh [label="WarehouseCapacityService\nCapacity KPI & m3\nmutation orchestration", fillcolor="#2563eb"];
+    s_veh [label="VehicleService\nActive shipment\navailability lookup", fillcolor="#2563eb"];
+    s_slot [label="TimeSlotService\nChronological arrival\nquota calculation", fillcolor="#2563eb"];
+    s_audit [label="AuditService\nPaginated query &\nPII key redaction", fillcolor="#2563eb"];
+  }
+
+  subgraph cluster_db {
+    label="Data Access, Concurrency Locking, Integrity & Migration Governance";
+    style="rounded"; color="#86efac"; bgcolor="#f0fdf4";
+    locks [label="DB Lock Layer (db/locks.py)\nWarehouseCapacityLockService\nStockReservationLockService\nTimeSlotLockService, AidNeedLockService\n(FOR UPDATE + CAS + UUID sort)", fillcolor="#15803d", color="#166534"];
+    integrity [label="ORM Models & Integrity (models/ + db/)\n16 Entities (GUID/JSONType), Session\nAuditEntry Immutability + FSM Listeners\nUUIDv5 Idempotent Seeder (seeds.py)", fillcolor="#15803d", color="#166534"];
+    alembic [label="Alembic Governance (alembic/)\nRevision 0001 + PostGIS SRID 4326 GiST\nPL/pgSQL Triggers + env.py Parity Filters", fillcolor="#0f766e", color="#115e59"];
+  }
+}
+
+db [label="PostgreSQL 16 + PostGIS 3.4\n(or SQLite 3 Hermetic Test/Fallback)", shape=cylinder, style=filled, fillcolor="#166534", color="#14532d"];
+
+edge_in -> r_auth; edge_in -> r_req; edge_in -> r_map; edge_in -> r_disp;
+edge_in -> r_wh; edge_in -> r_veh; edge_in -> r_slot; edge_in -> r_adm;
+
+r_auth -> security; r_req -> security; r_disp -> security;
+r_wh -> security; r_veh -> security; r_slot -> security; r_adm -> security;
+
+r_req -> s_triage; r_map -> s_triage; r_disp -> s_disp;
+r_wh -> s_wh; r_veh -> s_veh; r_slot -> s_slot; r_adm -> s_audit;
+
+s_disp -> locks; s_wh -> locks;
+s_triage -> integrity; s_veh -> integrity; s_slot -> integrity; s_audit -> integrity;
+r_req -> integrity; r_map -> integrity; security -> integrity;
+locks -> integrity; alembic -> integrity;
+integrity -> db [label="SQLAlchemy 2.0 ACID SQL"];
+alembic -> db [label="alembic upgrade head / check"];
 }
