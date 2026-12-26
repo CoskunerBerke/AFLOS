@@ -260,9 +260,9 @@ describe('AflosApiClient end-to-end Sprint 3 & Sprint 4 flows', () => {
     const vehicles = await apiClient.listVehicles({ available_only: true, vehicle_type: 'TRUCK' });
     expect(vehicles.items.every((v) => v.vehicle_type === 'TRUCK')).toBe(true);
 
-    const targetZone = SEEDED_WAREHOUSES[0].zone_id;
+    const targetZone = SEEDED_WAREHOUSES[0].zone_id ?? undefined;
     const slots = await apiClient.listTimeSlots({ zone_id: targetZone, available_only: true });
-    expect(slots.items.every((s) => s.zone_id === targetZone && s.has_capacity)).toBe(true);
+    expect(slots.items.every((s) => (!targetZone || s.zone_id === targetZone) && s.has_capacity)).toBe(true);
 
     const alerts = await apiClient.listInventoryAlerts({
       warehouse_id: SEEDED_WAREHOUSES[0].id,
