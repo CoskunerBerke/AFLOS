@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
-  Building2,
   CheckCircle2,
   Layers,
   X,
@@ -115,37 +114,40 @@ export const WarehouseSummary: React.FC<WarehouseSummaryProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#2563EB] mb-1">
-            <Building2 className="w-4 h-4" /> Depo Kapasite ve Stok Yönetimi
+          <div className="flex items-center gap-2.5 mb-1.5">
+            <span className="w-6 h-px bg-[#C81E1E]" />
+            <span className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-[#4B5162]">
+              Depo Kapasite ve Stok Yönetimi
+            </span>
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900">
+          <h1 className="text-xl font-bold text-[#111318] tracking-tight">
             Bölgesel Lojistik Depolar ve Doluluk Durumu
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-[#4B5162] mt-0.5">
             {allowMutation
               ? 'Depoların anlık hacim doluluk oranlarını izleyin, mal girişi veya sevkiyat çıkışı için güvenli kapasite güncellemesi yapın.'
               : 'Tüm depoların anlık hacim doluluk oranları, boş alan durumu ve kritik stok uyarıları.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-4 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
+        <div className="flex items-center gap-4 bg-[#E8E5DD] border border-[#DAD6CC] rounded-lg px-4 py-3">
           <div>
-            <div className="text-[11px] font-bold uppercase text-slate-500">Genel Doluluk</div>
-            <div className="text-xl font-extrabold text-slate-900">%{overallPercent}</div>
+            <div className="font-mono-code text-[10px] font-semibold uppercase text-[#4B5162]">Genel Doluluk</div>
+            <div className="text-xl font-bold font-mono-code text-[#111318]">%{overallPercent}</div>
           </div>
-          <div className="h-8 w-px bg-slate-200" />
+          <div className="h-8 w-px bg-[#DAD6CC]" />
           <div>
-            <div className="text-[11px] font-bold uppercase text-slate-500">Boş Hacim</div>
-            <div className="text-xl font-extrabold text-[#16A34A]">
+            <div className="font-mono-code text-[10px] font-semibold uppercase text-[#4B5162]">Boş Hacim</div>
+            <div className="text-xl font-bold font-mono-code text-[#15803D]">
               {Math.round(totalAvail * 10) / 10} m³
             </div>
           </div>
-          <div className="h-8 w-px bg-slate-200" />
+          <div className="h-8 w-px bg-[#DAD6CC]" />
           <div>
-            <div className="text-[11px] font-bold uppercase text-slate-500">Kritik Depo</div>
-            <div className="text-xl font-extrabold text-[#DC2626]">{criticalCount}</div>
+            <div className="font-mono-code text-[10px] font-semibold uppercase text-[#4B5162]">Kritik Depo</div>
+            <div className="text-xl font-bold font-mono-code text-[#C81E1E]">{criticalCount}</div>
           </div>
         </div>
       </div>
@@ -223,7 +225,7 @@ export const WarehouseSummary: React.FC<WarehouseSummaryProps> = ({
           return (
             <div
               key={wh.id}
-              className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between space-y-4"
+              className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-5 flex flex-col justify-between space-y-4"
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
@@ -314,14 +316,14 @@ export const WarehouseSummary: React.FC<WarehouseSummaryProps> = ({
                     <button
                       type="button"
                       onClick={() => openCapacityModal(wh, 'reserve')}
-                      className="min-h-[40px] px-3 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-3 rounded-lg bg-[#111318] hover:bg-[#1E222B] text-[#FAF9F6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <ArrowDownToLine className="w-3.5 h-3.5" /> Hacim Ekle
                     </button>
                     <button
                       type="button"
                       onClick={() => openCapacityModal(wh, 'release')}
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-3 rounded-lg border border-[#DAD6CC] bg-white hover:border-[#111318] text-[#111318] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <ArrowUpFromLine className="w-3.5 h-3.5" /> Hacim Boşalt
                     </button>
@@ -344,15 +346,15 @@ export const WarehouseSummary: React.FC<WarehouseSummaryProps> = ({
       </div>
 
       {modalState && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setModalState(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="bg-[#0F172A] text-white px-6 py-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Pencereyi kapat"
+            onClick={() => setModalState(null)}
+            className="fixed inset-0 bg-[#0B0D12]/75 backdrop-blur-xs cursor-default"
+          />
+          <div className="relative z-10 bg-[#FAF9F6] rounded-xl shadow-2xl border border-[#DAD6CC] max-w-md w-full overflow-hidden">
+            <div className="bg-[#111318] text-[#FAF9F6] px-6 py-4 flex items-center justify-between border-b border-white/10">
               <div className="flex items-center gap-2.5">
                 {modalState.action === 'reserve' ? (
                   <ArrowDownToLine className="w-5 h-5 text-sky-400" />
@@ -448,10 +450,10 @@ export const WarehouseSummary: React.FC<WarehouseSummaryProps> = ({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className={`min-h-[44px] px-5 rounded-xl text-white font-extrabold text-sm transition-colors disabled:opacity-50 cursor-pointer ${
+                  className={`min-h-[44px] px-5 rounded-lg text-white font-semibold text-sm transition-colors disabled:opacity-50 cursor-pointer ${
                     modalState.action === 'reserve'
-                      ? 'bg-[#2563EB] hover:bg-blue-700'
-                      : 'bg-[#16A34A] hover:bg-emerald-700'
+                      ? 'bg-[#111318] hover:bg-[#1E222B]'
+                      : 'bg-[#15803D] hover:bg-emerald-800'
                   }`}
                 >
                   {submitButtonLabel}

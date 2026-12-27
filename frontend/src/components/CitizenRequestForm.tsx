@@ -11,7 +11,6 @@ import {
   MapPin,
   Search,
   Send,
-  ShieldAlert,
   Users,
 } from 'lucide-react';
 import type {
@@ -195,15 +194,18 @@ export const CitizenRequestForm: React.FC<CitizenRequestFormProps> = ({
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-      <div className="xl:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="bg-gradient-to-r from-[#DC2626] to-[#991B1B] px-6 py-5 text-white">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-full mb-2">
-            <ShieldAlert className="w-3.5 h-3.5" /> Doğrulanmış Hesap ile Yardım Bildirimi
-          </span>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+      <div className="xl:col-span-8 bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] overflow-hidden">
+        <div className="bg-[#111318] px-6 py-5 text-[#FAF9F6] border-b border-white/10">
+          <div className="flex items-center gap-2.5 mb-2">
+            <span className="w-6 h-px bg-[#E53935]" />
+            <span className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-white/60">
+              Doğrulanmış Hesap ile Yardım Bildirimi
+            </span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
             Afet Sonrası İhtiyaç Talebi Bildir
           </h1>
-          <p className="text-xs sm:text-sm text-red-100 mt-1">
+          <p className="text-xs sm:text-sm text-white/60 mt-1">
             Konum ve ihtiyaç bilgilerinizi eksiksiz iletin. Talebiniz doğrulandıktan sonra uygun
             depodan sevkiyat planlanır.
           </p>
@@ -296,9 +298,9 @@ export const CitizenRequestForm: React.FC<CitizenRequestFormProps> = ({
               )}
 
               <div>
-                <label className="block text-sm font-bold text-slate-900 mb-2.5">
+                <div className="block text-sm font-bold text-[#111318] mb-2.5">
                   1. Birincil İhtiyaç Kategorisi
-                </label>
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                   {AID_CATEGORIES.map((cat) => {
                     const selected = category === cat.value;
@@ -470,64 +472,82 @@ export const CitizenRequestForm: React.FC<CitizenRequestFormProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Enlem</label>
+                    <label htmlFor="req-lat" className="block text-xs font-bold text-[#4B5162] mb-1">
+                      Enlem
+                    </label>
                     <input
+                      id="req-lat"
                       type="text"
                       required
                       value={latitude}
                       onChange={(e) => setLatitude(e.target.value)}
-                      className="w-full h-11 px-3 rounded-xl border border-slate-300 bg-white font-mono-code text-sm"
+                      className="w-full h-11 px-3 rounded-lg border border-[#DAD6CC] bg-white font-mono-code text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Boylam</label>
+                    <label htmlFor="req-lng" className="block text-xs font-bold text-[#4B5162] mb-1">
+                      Boylam
+                    </label>
                     <input
+                      id="req-lng"
                       type="text"
                       required
                       value={longitude}
                       onChange={(e) => setLongitude(e.target.value)}
-                      className="w-full h-11 px-3 rounded-xl border border-slate-300 bg-white font-mono-code text-sm"
+                      className="w-full h-11 px-3 rounded-lg border border-[#DAD6CC] bg-white font-mono-code text-sm"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                    <label
+                      htmlFor="req-address"
+                      className="block text-xs font-bold text-[#4B5162] mb-1"
+                    >
                       Açık Adres veya Çadır Alanı Tarifi
                     </label>
                     <input
+                      id="req-address"
                       type="text"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder="Örn: Odabaşı Mah. Atatürk Bulvarı No:12 Antakya"
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm"
+                      className="w-full h-11 px-3.5 rounded-lg border border-[#DAD6CC] bg-white text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                    <label
+                      htmlFor="req-phone"
+                      className="block text-xs font-bold text-[#4B5162] mb-1"
+                    >
                       İletişim Telefonu · İsteğe Bağlı
                     </label>
                     <input
+                      id="req-phone"
                       type="tel"
                       value={contactPhone}
                       onChange={(e) => setContactPhone(e.target.value)}
                       placeholder="+90 555 123 45 67"
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm"
+                      className="w-full h-11 px-3.5 rounded-lg border border-[#DAD6CC] bg-white text-sm"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                  <label
+                    htmlFor="req-description"
+                    className="block text-xs font-bold text-[#4B5162] mb-1"
+                  >
                     Ek Not · İsteğe Bağlı
                   </label>
                   <textarea
+                    id="req-description"
                     rows={2}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Örn: 2 aile açık alanda bekliyor, kronik ilaç ihtiyacı mevcut."
-                    className="w-full p-3 rounded-xl border border-slate-300 bg-white text-sm"
+                    className="w-full p-3 rounded-lg border border-[#DAD6CC] bg-white text-sm"
                   />
                 </div>
               </div>
@@ -549,7 +569,7 @@ export const CitizenRequestForm: React.FC<CitizenRequestFormProps> = ({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="min-h-[52px] px-7 rounded-xl bg-[#DC2626] hover:bg-[#991B1B] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
+                  className="min-h-[50px] px-7 rounded-lg bg-[#C81E1E] hover:bg-[#991B1B] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <Send className="w-4 h-4" />
                   {submitting ? 'Gönderiliyor...' : 'Acil Yardım Talebini Gönder'}
@@ -561,10 +581,10 @@ export const CitizenRequestForm: React.FC<CitizenRequestFormProps> = ({
       </div>
 
       <div className="xl:col-span-4 space-y-6">
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
-          <div className="flex items-center gap-2 text-slate-900 mb-1">
-            <Search className="w-5 h-5 text-[#2563EB]" />
-            <h2 className="text-base font-extrabold">Talep Durumu Sorgula</h2>
+        <div className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-5 sm:p-6">
+          <div className="flex items-center gap-2 text-[#111318] mb-1">
+            <Search className="w-4 h-4 text-[#C81E1E]" />
+            <h2 className="text-base font-bold">Talep Durumu Sorgula</h2>
           </div>
           <p className="text-xs text-slate-500 mb-4">
             Size verilen takip kodunu girerek yardım talebinizin güncel aşamasını görebilirsiniz.
@@ -654,9 +674,9 @@ export const CitizenRequestForm: React.FC<CitizenRequestFormProps> = ({
           )}
         </div>
 
-        <div className="bg-slate-900 text-white rounded-2xl p-5 space-y-2.5">
-          <div className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
-            <Info className="w-4 h-4" /> Bilgilendirme ve Gizlilik
+        <div className="bg-[#111318] text-[#FAF9F6] rounded-xl border border-white/10 p-5 space-y-2.5">
+          <div className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E53935] flex items-center gap-1.5">
+            <Info className="w-3.5 h-3.5" /> Bilgilendirme ve Gizlilik
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
             Bildiriminiz kriz masasına ulaştığında aciliyetine göre sıralanır ve en yakın uygun

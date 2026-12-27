@@ -1,21 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Activity,
-  Building2,
-  ClipboardCheck,
-  Home,
-  Info,
-  LogIn,
-  LogOut,
-  Mail,
-  Map as MapIcon,
-  Menu,
-  Radio,
-  ShieldAlert,
-  Truck,
-  UserCheck,
-  X,
-} from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import type { ActiveTab } from '../types/api';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../utils/triage';
@@ -39,31 +23,24 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { user, connectionMode, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const tabCatalog: Record<
-    ActiveTab,
-    { label: string; icon: React.ReactNode; badge?: number }
-  > = {
-    home: { label: 'Ana Sayfa', icon: <Home className="w-4 h-4 shrink-0" /> },
-    about: { label: 'Hakkımızda', icon: <Info className="w-4 h-4 shrink-0" /> },
-    contact: { label: 'İletişim', icon: <Mail className="w-4 h-4 shrink-0" /> },
-    map: { label: 'Canlı Harita', icon: <MapIcon className="w-4 h-4 shrink-0" /> },
-    request: { label: 'İhtiyaç Bildir', icon: <ShieldAlert className="w-4 h-4 shrink-0" /> },
+  const tabCatalog: Record<ActiveTab, { label: string; badge?: number }> = {
+    home: { label: 'Ana Sayfa' },
+    about: { label: 'Hakkımızda' },
+    contact: { label: 'İletişim' },
+    map: { label: 'Canlı Harita' },
+    request: { label: 'İhtiyaç Bildir' },
     coordinator: {
       label: 'Koordinatör Masası',
-      icon: <Activity className="w-4 h-4 shrink-0" />,
       badge: pendingCount > 0 ? pendingCount : undefined,
     },
     carrier: {
       label: user?.role === 'CARRIER' ? 'Görevlerim' : 'Sevkiyat Takibi',
-      icon: <Truck className="w-4 h-4 shrink-0" />,
       badge: activeMissionCount > 0 ? activeMissionCount : undefined,
     },
-    warehouses: { label: 'Depo Durumu', icon: <Building2 className="w-4 h-4 shrink-0" /> },
-    audit: { label: 'Denetim Kayıtları', icon: <ClipboardCheck className="w-4 h-4 shrink-0" /> },
+    warehouses: { label: 'Depo Durumu' },
+    audit: { label: 'Denetim Kayıtları' },
   };
 
-  // Before login: strictly public corporate website (Ana Sayfa, Hakkımızda, İletişim)
-  // After login: strictly the authenticated role's permitted operational screens
   const visibleTabIds: ActiveTab[] = user
     ? getAllowedTabs(user.role)
     : ['home', 'about', 'contact'];
@@ -80,46 +57,41 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-[#0F172A] text-white border-b border-slate-800 shadow-md">
-      <div className="bg-[#DC2626] px-4 py-1 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Radio className="w-3.5 h-3.5 animate-pulse" />
-          <span>AFLOS · Afet Sonrası Yardım Lojistiği ve Koordinasyon Platformu</span>
-        </div>
-        <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-            connectionMode === 'live'
-              ? 'bg-emerald-950/70 text-emerald-200 border border-emerald-400/40'
-              : 'bg-amber-950/70 text-amber-200 border border-amber-400/40'
-          }`}
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              connectionMode === 'live' ? 'bg-emerald-400' : 'bg-amber-400'
-            }`}
-          />
-          {connectionMode === 'live' ? 'Canlı Sunucu Bağlı' : 'Yerel Önizleme'}
-        </span>
-      </div>
-
-      <div className="max-w-[1440px] mx-auto px-4 h-16 flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-40 bg-[#0C0E12]/95 backdrop-blur-xl text-[#FAF9F6] border-b border-white/10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
         <button
           type="button"
           onClick={() => handleSelect('home')}
-          className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer"
+          className="flex items-center gap-3 text-left shrink-0 cursor-pointer group"
         >
-          <div className="w-10 h-10 rounded-xl bg-[#DC2626] flex items-center justify-center font-extrabold text-lg tracking-tight shadow-inner">
-            AF
+          <div className="w-9 h-9 rounded-lg bg-[#161922] border border-white/15 flex items-center justify-center shrink-0 group-hover:border-[#C81E1E] transition-colors">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="text-[#E53935]"
+            >
+              <path
+                d="M12 3L21 19H3L12 3Z"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <path d="M12 10V14" stroke="#FAF9F6" strokeWidth="2" strokeLinecap="round" />
+              <circle cx="12" cy="17" r="1" fill="#FAF9F6" />
+            </svg>
           </div>
-          <div className="leading-tight">
-            <div className="font-extrabold text-base tracking-tight text-white">AFLOS</div>
-            <div className="text-[11px] text-slate-400 font-medium hidden sm:block">
-              Afet Lojistik Koordinasyon
+          <div className="leading-none">
+            <div className="font-bold text-base tracking-tight text-white">AFLOS</div>
+            <div className="font-mono-code text-[10px] tracking-[0.18em] text-white/45 mt-1 hidden sm:block">
+              AFET LOJİSTİK
             </div>
           </div>
         </button>
 
-        <nav className="hidden lg:flex items-center gap-1" aria-label="Ana gezinme">
+        <nav className="hidden lg:flex items-center gap-6" aria-label="Ana gezinme">
           {visibleTabIds.map((tabId) => {
             const item = tabCatalog[tabId];
             const isActive = activeTab === tabId;
@@ -128,21 +100,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 key={tabId}
                 type="button"
                 onClick={() => handleSelect(tabId)}
-                className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                className={`relative inline-flex items-center gap-1.5 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-[#2563EB] text-white shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'border-[#E53935] text-white'
+                    : 'border-transparent text-white/65 hover:text-white'
                 }`}
               >
-                {item.icon}
                 <span>{item.label}</span>
                 {item.badge !== undefined && (
-                  <span
-                    className={`ml-0.5 px-1.5 py-0.5 text-[11px] font-bold rounded-full ${
-                      isActive ? 'bg-white text-[#2563EB]' : 'bg-[#DC2626] text-white'
-                    }`}
-                  >
-                    {item.badge}
+                  <span className="font-mono-code text-[11px] font-semibold text-[#F87171]">
+                    ({item.badge})
                   </span>
                 )}
               </button>
@@ -150,20 +117,28 @@ export const Navbar: React.FC<NavbarProps> = ({
           })}
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="hidden xl:inline-flex items-center gap-2 text-[11px] font-mono-code text-white/50 whitespace-nowrap shrink-0">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                connectionMode === 'live' ? 'bg-emerald-400' : 'bg-amber-400'
+              }`}
+            />
+            {connectionMode === 'live' ? 'Canlı Sunucu' : 'Yerel Önizleme'}
+          </span>
+
           {user ? (
-            <div className="hidden sm:flex items-center gap-2.5 bg-slate-800/90 border border-slate-700 rounded-lg px-3 py-1.5 whitespace-nowrap">
-              <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="hidden sm:flex items-center gap-3 border border-white/12 bg-[#161922] rounded-lg px-3 py-1.5 whitespace-nowrap shrink-0">
               <div className="leading-tight text-left">
-                <div className="text-xs font-bold text-white">{user.full_name}</div>
-                <div className="text-[10px] text-slate-400 font-medium">
+                <div className="text-xs font-semibold text-white">{user.full_name}</div>
+                <div className="font-mono-code text-[10px] text-white/45">
                   {ROLE_LABELS[user.role]}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="ml-1 px-2.5 py-1 rounded-md bg-slate-700 hover:bg-red-600 text-xs font-bold text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
+                className="px-2.5 py-1.5 rounded-md border border-white/15 hover:border-[#E53935] hover:bg-[#E53935] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" /> Çıkış
               </button>
@@ -172,17 +147,16 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenLogin}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs sm:text-sm font-bold text-white shadow-sm whitespace-nowrap transition-colors cursor-pointer"
+              className="px-5 py-2.5 rounded-lg bg-[#E53935] hover:bg-[#C62828] text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
-              <LogIn className="w-4 h-4" />
-              <span>Giriş Yap</span>
+              Giriş Yap
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="lg:hidden p-2.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+            className="lg:hidden p-2.5 rounded-lg border border-white/15 bg-[#161922] text-white/80 hover:text-white cursor-pointer"
             aria-label="Menüyü aç veya kapat"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -191,7 +165,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-slate-900 border-t border-slate-800 px-4 py-3 space-y-2">
+        <div className="lg:hidden bg-[#111318] border-t border-white/10 px-4 py-4 space-y-2">
           <div className="space-y-1">
             {visibleTabIds.map((tabId) => {
               const item = tabCatalog[tabId];
@@ -201,34 +175,31 @@ export const Navbar: React.FC<NavbarProps> = ({
                   key={tabId}
                   type="button"
                   onClick={() => handleSelect(tabId)}
-                  className={`w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-semibold ${
-                    isActive ? 'bg-[#2563EB] text-white' : 'text-slate-300 hover:bg-slate-800'
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium ${
+                    isActive
+                      ? 'bg-[#161922] text-white border border-white/15'
+                      : 'text-white/70 hover:bg-white/5 hover:text-white'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    {item.icon}
-                    {item.label}
-                  </span>
+                  <span>{item.label}</span>
                   {item.badge !== undefined && (
-                    <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-[#DC2626] text-white">
-                      {item.badge}
-                    </span>
+                    <span className="font-mono-code text-xs text-[#F87171]">({item.badge})</span>
                   )}
                 </button>
               );
             })}
           </div>
 
-          <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
+          <div className="pt-3 border-t border-white/10 flex items-center justify-between">
             {user ? (
               <>
-                <div className="text-xs text-slate-300">
+                <div className="text-xs text-white/75">
                   <strong>{user.full_name}</strong> · {ROLE_LABELS[user.role]}
                 </div>
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                  className="px-3 py-1.5 rounded-lg bg-[#E53935] text-white text-xs font-semibold"
                 >
                   Çıkış Yap
                 </button>
@@ -240,7 +211,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   setMobileMenuOpen(false);
                   onOpenLogin();
                 }}
-                className="w-full py-2.5 rounded-lg bg-[#2563EB] text-white text-sm font-bold"
+                className="w-full py-2.5 rounded-lg bg-[#E53935] text-white text-sm font-semibold"
               >
                 Giriş Yap
               </button>

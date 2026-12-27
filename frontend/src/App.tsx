@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Lock } from 'lucide-react';
 import type {
   ActiveTab,
   AidRequestDetailOut,
@@ -12,6 +11,7 @@ import type {
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { apiClient } from './services/apiClient';
 import { canAccessTab, PUBLIC_TABS, ROLE_HOME_TAB } from './utils/rbac';
+import { SEEDED_ZONES } from './data/mockSeedData';
 import { Navbar } from './components/Navbar';
 import { LoginModal } from './components/LoginModal';
 import { HomeOverview } from './components/HomeOverview';
@@ -83,7 +83,6 @@ const AflosShell: React.FC = () => {
     loadAllOperationalData();
   }, [loadAllOperationalData, refreshTrigger]);
 
-  // Enforce strict RBAC whenever user logs out or switches roles
   useEffect(() => {
     if (!user && !PUBLIC_TABS.includes(activeTab)) {
       setActiveTab('home');
@@ -138,9 +137,10 @@ const AflosShell: React.FC = () => {
   );
 
   const isAuthorized = canAccessTab(user?.role, activeTab);
+  const isPublicPage = PUBLIC_TABS.includes(activeTab);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
+    <div className="min-h-screen flex flex-col bg-[#F2F0EA] text-[#111318]">
       <Navbar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -149,7 +149,7 @@ const AflosShell: React.FC = () => {
         activeMissionCount={activeMissionCount}
       />
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+      <main className={isPublicPage ? 'flex-1 w-full' : 'flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-7'}>
         {activeTab === 'home' && (
           <HomeOverview
             onSelectTab={handleSelectTab}
@@ -163,19 +163,19 @@ const AflosShell: React.FC = () => {
 
         {activeTab === 'contact' && <ContactPage />}
 
-        {!PUBLIC_TABS.includes(activeTab) && (!user || !isAuthorized) && (
-          <div className="max-w-lg mx-auto my-12 bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4 shadow-sm">
-            <div className="w-12 h-12 rounded-xl bg-red-50 border border-red-200 text-[#DC2626] flex items-center justify-center mx-auto">
-              <Lock className="w-6 h-6" />
+        {!isPublicPage && (!user || !isAuthorized) && (
+          <div className="max-w-lg mx-auto my-12 bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-8 text-center space-y-4">
+            <div className="font-mono-code text-xs uppercase tracking-[0.18em] text-[#C81E1E]">
+              YETKİLİ ERİŞİM
             </div>
-            <h2 className="text-lg font-extrabold text-slate-900">Erişim Yetkisi Gereklidir</h2>
-            <p className="text-sm text-slate-600">
+            <h2 className="text-xl font-bold text-[#111318]">Erişim Yetkisi Gereklidir</h2>
+            <p className="text-sm text-[#4B5162]">
               Bu operasyon ekranını görüntüleyebilmek için yetkili hesabınızla giriş yapmalısınız.
             </p>
             <button
               type="button"
               onClick={() => setLoginOpen(true)}
-              className="min-h-[46px] px-6 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-sm cursor-pointer"
+              className="min-h-[44px] px-6 rounded-lg bg-[#111318] hover:bg-[#1E222B] text-[#FAF9F6] font-semibold text-sm cursor-pointer transition-colors"
             >
               Giriş Yap
             </button>
@@ -225,41 +225,44 @@ const AflosShell: React.FC = () => {
         )}
       </main>
 
-      <footer className="bg-[#0F172A] text-slate-400 border-t border-slate-800 py-8 px-4 text-xs mt-10">
-        <div className="max-w-[1440px] mx-auto grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-          <div className="space-y-2">
-            <div className="font-extrabold text-white text-sm">
-              AFLOS · Afet Lojistiği ve Yardım Koordinasyon Sistemi
+      <footer className="bg-[#0D0F14] text-white/60 border-t border-white/10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-md bg-[#C81E1E] text-white font-mono-code font-bold text-xs inline-flex items-center justify-center">
+                AF
+              </span>
+              <span className="font-bold text-white text-base tracking-tight">AFLOS</span>
             </div>
-            <p className="text-slate-400 leading-relaxed">
-              Afet sonrası yardım taleplerinin doğrulanması, bölgesel depo yönetimi ve güvenli
-              sevkiyat koordinasyonu platformu.
+            <p className="text-xs text-white/55 leading-relaxed">
+              Afet Lojistiği ve Yardım Koordinasyon Sistemi. Afet sonrası yardım taleplerinin
+              doğrulanması, bölgesel depo hacim yönetimi ve zaman dilimli saha sevkiyatı.
             </p>
           </div>
 
-          <div className="space-y-2">
-            <div className="font-bold text-white uppercase tracking-wider text-[11px]">
+          <div className="space-y-3">
+            <div className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-white/45">
               Kurumsal
             </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            <div className="flex flex-col items-start gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => handleSelectTab('home')}
-                className="hover:text-white cursor-pointer"
+                className="text-white/70 hover:text-white transition-colors cursor-pointer"
               >
                 Ana Sayfa
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectTab('about')}
-                className="hover:text-white cursor-pointer"
+                className="text-white/70 hover:text-white transition-colors cursor-pointer"
               >
                 Hakkımızda
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectTab('contact')}
-                className="hover:text-white cursor-pointer"
+                className="text-white/70 hover:text-white transition-colors cursor-pointer"
               >
                 İletişim
               </button>
@@ -267,20 +270,43 @@ const AflosShell: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setLoginOpen(true)}
-                  className="text-sky-300 hover:text-white font-semibold cursor-pointer"
+                  className="text-[#F87171] hover:text-white font-semibold transition-colors cursor-pointer"
                 >
-                  Giriş Yap
+                  Hesap Girişi
                 </button>
               )}
             </div>
           </div>
 
-          <div className="space-y-2 md:text-right">
-            <div className="font-bold text-white uppercase tracking-wider text-[11px]">
+          <div className="space-y-3">
+            <div className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-white/45">
+              Aktif Koridorlar
+            </div>
+            <ul className="space-y-1.5 text-xs text-white/65">
+              {SEEDED_ZONES.map((z) => (
+                <li key={z.id}>{z.name}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="space-y-3">
+            <div className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-white/45">
               7/24 Koordinasyon Hattı
             </div>
-            <div className="text-white font-bold">+90 312 000 11 22</div>
-            <div>koordinasyon@aflos.org</div>
+            <div className="text-sm font-semibold text-white font-mono-code">
+              +90 312 000 11 22
+            </div>
+            <div className="text-xs text-white/65">koordinasyon@aflos.org</div>
+            <div className="text-xs text-white/45 leading-relaxed">
+              Ankara · Ulusal Lojistik Koordinasyon Yerleşkesi
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-code text-white/40">
+            <span>AFLOS · AFET LOJİSTİĞİ VE YARDIM KOORDİNASYON SİSTEMİ</span>
+            <span>KVKK UYUMLU · APACHE 2.0</span>
           </div>
         </div>
       </footer>

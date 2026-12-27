@@ -33,7 +33,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const unsubscribe = apiClient.subscribeMode(setConnectionMode);
     let mounted = true;
-    (async () => {
+    void (async () => {
       await refreshHealth();
       const existing = await apiClient.getCurrentUser();
       if (mounted) {
