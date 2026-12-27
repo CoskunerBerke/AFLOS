@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Activity,
   Check,
   CheckCircle2,
   Clock,
@@ -207,26 +206,29 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#2563EB] mb-1">
-            <Activity className="w-4 h-4" /> Kriz Masası Koordinatör Merkezi
+          <div className="flex items-center gap-2.5 mb-1.5">
+            <span className="w-6 h-px bg-[#C81E1E]" />
+            <span className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-[#4B5162]">
+              Kriz Masası Koordinatör Merkezi
+            </span>
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900">
+          <h1 className="text-xl font-bold text-[#111318] tracking-tight">
             Öncelikli Talep Kuyruğu ve Sevk Yönetimi
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-[#4B5162] mt-0.5">
             Gelen talepler aciliyet durumuna göre sıralanır. Doğrulanan her talep tek adımda araç ve
             sürücüye atanabilir.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Filter className="w-4 h-4 text-slate-500" />
+          <Filter className="w-4 h-4 text-[#4B5162]" />
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value as AidCategory | '')}
-            className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
+            className="py-2 px-3 rounded-lg border border-[#DAD6CC] bg-white text-xs font-semibold text-[#111318]"
           >
             <option value="">Tüm Kategoriler</option>
             {AID_CATEGORIES.map((c) => (
@@ -239,7 +241,7 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
           <select
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value)}
-            className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
+            className="py-2 px-3 rounded-lg border border-[#DAD6CC] bg-white text-xs font-semibold text-[#111318]"
           >
             <option value="ALL">Tüm Durumlar · {requests.length}</option>
             <option value="PENDING">Onay Bekleyenler</option>
@@ -288,10 +290,10 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
               return (
                 <div
                   key={req.id}
-                  className={`bg-white rounded-2xl border p-4 sm:p-5 shadow-xs transition-all ${
+                  className={`bg-white rounded-xl border p-4 sm:p-5 transition-colors ${
                     isSelected
-                      ? 'border-[#2563EB] ring-2 ring-blue-100'
-                      : 'border-slate-200 hover:border-slate-300'
+                      ? 'border-[#111318] ring-2 ring-[#111318]/10'
+                      : 'border-[#DAD6CC] hover:border-[#111318]/45'
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -379,7 +381,7 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenDispatchModal(req)}
-                          className="min-h-[42px] px-4 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="min-h-[42px] px-4 rounded-lg bg-[#111318] hover:bg-[#1E222B] text-[#FAF9F6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <Truck className="w-3.5 h-3.5" /> Sevk Emri Aç
                         </button>
@@ -394,10 +396,10 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
 
         {/* Right Sidebar: Recent Dispatches & Quick Summary */}
         <div className="lg:col-span-4 space-y-5">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sticky top-24 space-y-4">
-            <div className="flex items-center gap-2 text-slate-900">
-              <Send className="w-5 h-5 text-[#2563EB]" />
-              <h2 className="text-base font-extrabold">Son Sevk Emirleri · {dispatches.length}</h2>
+          <div className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-5 sticky top-24 space-y-4">
+            <div className="flex items-center gap-2 text-[#111318]">
+              <Send className="w-4 h-4 text-[#C81E1E]" />
+              <h2 className="text-base font-bold">Son Sevk Emirleri · {dispatches.length}</h2>
             </div>
             <p className="text-xs text-slate-500">
               Yeni sevk başlatmak için soldaki herhangi bir talebin yanındaki{' '}
@@ -438,20 +440,20 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
 
       {/* Instant Dispatch Order Modal — always opens front-and-center on every screen size */}
       {dispatchTarget && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setDispatchTarget(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="bg-[#0F172A] text-white px-6 py-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Pencereyi kapat"
+            onClick={() => setDispatchTarget(null)}
+            className="fixed inset-0 bg-[#0B0D12]/75 backdrop-blur-xs cursor-default"
+          />
+          <div className="relative z-10 bg-white rounded-xl shadow-2xl border border-[#DAD6CC] max-w-lg w-full overflow-hidden">
+            <div className="bg-[#111318] text-[#FAF9F6] px-6 py-4 flex items-center justify-between border-b border-white/10">
               <div className="flex items-center gap-2.5">
-                <Truck className="w-5 h-5 text-sky-400" />
+                <Truck className="w-5 h-5 text-[#E53935]" />
                 <div>
-                  <h2 className="font-extrabold text-base">Sevk Emri Oluştur</h2>
-                  <p className="text-xs text-slate-400">
+                  <h2 className="font-bold text-base">Sevk Emri Oluştur</h2>
+                  <p className="text-xs text-white/55">
                     Araç, çıkış deposu ve hedef bölge varış zaman dilimini seçin
                   </p>
                 </div>
@@ -459,7 +461,7 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setDispatchTarget(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-white cursor-pointer"
                 aria-label="Kapat"
               >
                 <X className="w-5 h-5" />
@@ -570,7 +572,7 @@ export const CoordinatorPanel: React.FC<CoordinatorPanelProps> = ({
                 <button
                   type="submit"
                   disabled={creatingDispatch}
-                  className="min-h-[46px] px-6 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                  className="min-h-[46px] px-6 rounded-lg bg-[#111318] hover:bg-[#1E222B] text-[#FAF9F6] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <Truck className="w-4 h-4" />
                   {creatingDispatch ? 'Oluşturuluyor...' : 'Sevk Emrini Onayla'}
