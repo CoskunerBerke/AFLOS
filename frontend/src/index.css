@@ -2,24 +2,31 @@
 @import "leaflet/dist/leaflet.css";
 
 :root {
-  --color-emergency-red: #DC2626;
-  --color-emergency-dark: #991B1B;
-  --color-warning-amber: #D97706;
-  --color-logistics-blue: #2563EB;
-  --color-success-green: #16A34A;
-  --color-slate-900: #0F172A;
-  --color-slate-600: #475569;
-  --color-canvas-light: #F8FAFC;
+  --aflos-obsidian: #0B0D12;
+  --aflos-ink: #111318;
+  --aflos-panel-dark: #161922;
+  --aflos-stone: #F2F0EA;
+  --aflos-stone-deep: #E8E5DD;
+  --aflos-alabaster: #FAF9F6;
+  --aflos-border: #DAD6CC;
+  --aflos-divider: #E5E1D8;
+  --aflos-muted: #4B5162;
+  --aflos-crimson: #C81E1E;
+  --aflos-crimson-dark: #991B1B;
+  --aflos-success: #15803D;
+  --aflos-amber: #B45309;
 }
 
+html,
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background-color: var(--color-canvas-light);
-  color: var(--color-slate-900);
+  overflow-x: hidden;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--aflos-stone);
+  color: var(--aflos-ink);
 }
 
 .font-mono-code {
-  font-family: 'Space Mono', 'Courier New', monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* Protect Leaflet map panes and tiles from Tailwind v4 Preflight & re-renders */
@@ -27,8 +34,8 @@ body {
   z-index: 1;
   overflow: hidden !important;
   position: relative !important;
-  background: #e2e8f0;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #e5e1d8;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 .leaflet-container img,
@@ -43,12 +50,12 @@ body {
 
 @keyframes aflosPulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55);
+    box-shadow: 0 0 0 0 rgba(200, 30, 30, 0.55);
   }
   70% {
-    box-shadow: 0 0 0 12px rgba(220, 38, 38, 0);
+    box-shadow: 0 0 0 12px rgba(200, 30, 30, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+    box-shadow: 0 0 0 0 rgba(200, 30, 30, 0);
   }
 }

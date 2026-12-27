@@ -5,7 +5,6 @@ import {
   Navigation,
   PackageCheck,
   ShieldCheck,
-  Truck,
 } from 'lucide-react';
 import type { DispatchResponse, ShipmentStatus } from '../types/api';
 import { apiClient } from '../services/apiClient';
@@ -75,20 +74,22 @@ export const CarrierMissionPanel: React.FC<CarrierMissionPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#2563EB] mb-1">
-            <Truck className="w-4 h-4" />{' '}
-            {user?.role === 'CARRIER'
-              ? 'Sürücü Görev Paneli'
-              : 'Sevkiyat ve Saha Teslimat Takibi'}
+          <div className="flex items-center gap-2.5 mb-1.5">
+            <span className="w-6 h-px bg-[#C81E1E]" />
+            <span className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-[#4B5162]">
+              {user?.role === 'CARRIER'
+                ? 'Sürücü Görev Paneli'
+                : 'Sevkiyat ve Saha Teslimat Takibi'}
+            </span>
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900">
+          <h1 className="text-xl font-bold text-[#111318] tracking-tight">
             {user?.role === 'CARRIER'
               ? 'Size Atanan Sevk Görevleri'
               : 'Aktif Sevkiyatlar ve Teslimat Durumları'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-[#4B5162] mt-0.5">
             Çıkış deposu, hedef bölge ve yük listesini inceleyip yola çıkış veya teslimat onayı
             bildirin.
           </p>
@@ -123,23 +124,23 @@ export const CarrierMissionPanel: React.FC<CarrierMissionPanelProps> = ({
           return (
             <div
               key={mission.id}
-              className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col"
+              className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] overflow-hidden flex flex-col"
             >
-              <div className="px-5 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+              <div className="px-5 py-4 bg-[#111318] text-[#FAF9F6] flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <div className="px-2.5 py-1 rounded-lg bg-white text-slate-900 font-mono-code font-extrabold text-sm">
+                  <div className="px-2.5 py-1 rounded-md bg-[#FAF9F6] text-[#111318] font-mono-code font-bold text-sm">
                     {mission.vehicle_plate ?? 'PLAKA YOK'}
                   </div>
                   <div className="leading-tight">
-                    <div className="text-sm font-bold">{mission.carrier_name ?? 'Atanan Sürücü'}</div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-sm font-semibold">{mission.carrier_name ?? 'Atanan Sürücü'}</div>
+                    <div className="text-[11px] text-white/50">
                       Güncelleme: {formatRelativeTime(mission.updated_at)}
                     </div>
                   </div>
                 </div>
 
                 <span
-                  className={`px-3 py-1 rounded-full text-xs font-extrabold border ${stInfo.className}`}
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold border ${stInfo.className}`}
                 >
                   {stInfo.label}
                 </span>
@@ -211,11 +212,15 @@ export const CarrierMissionPanel: React.FC<CarrierMissionPanelProps> = ({
                   <div className="pt-3 border-t border-slate-200 space-y-3">
                     {canDeliver && (
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-500 mb-1 flex items-center gap-1">
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#16A34A]" /> Plaka ve Teslimat
+                        <label
+                          htmlFor={`proof-code-${mission.id}`}
+                          className="block text-[11px] font-bold text-[#4B5162] mb-1 flex items-center gap-1"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" /> Plaka ve Teslimat
                           Doğrulama Kodu
                         </label>
                         <input
+                          id={`proof-code-${mission.id}`}
                           type="text"
                           value={proofHash}
                           onChange={(e) =>
@@ -224,7 +229,7 @@ export const CarrierMissionPanel: React.FC<CarrierMissionPanelProps> = ({
                               [mission.id]: e.target.value,
                             }))
                           }
-                          className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white font-mono-code text-xs font-bold"
+                          className="w-full h-10 px-3 rounded-lg border border-[#DAD6CC] bg-white font-mono-code text-xs font-bold"
                         />
                       </div>
                     )}

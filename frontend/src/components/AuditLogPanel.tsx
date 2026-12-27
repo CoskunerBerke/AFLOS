@@ -5,7 +5,6 @@ import {
   Clock,
   Filter,
   RefreshCw,
-  ShieldCheck,
   UserCheck,
 } from 'lucide-react';
 import type { AuditEntryResponse, UserRole } from '../types/api';
@@ -125,22 +124,25 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ refreshTrigger }) 
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#2563EB] mb-1">
-            <ShieldCheck className="w-4 h-4" /> Sistem Yöneticisi Denetim İzi
+          <div className="flex items-center gap-2.5 mb-1.5">
+            <span className="w-6 h-px bg-[#C81E1E]" />
+            <span className="font-mono-code text-[11px] font-semibold uppercase tracking-[0.16em] text-[#4B5162]">
+              Sistem Yöneticisi Denetim İzi
+            </span>
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900">
+          <h1 className="text-xl font-bold text-[#111318] tracking-tight">
             Sistem Denetim ve İşlem Kayıtları
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-[#4B5162] mt-0.5">
             Talep incelemeleri, sevk emirleri, depo hacim güncellemeleri ve kullanıcı hareketleri
             değiştirilemez kronolojik kayıt altında tutulur.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Filter className="w-4 h-4 text-slate-500" />
+          <Filter className="w-4 h-4 text-[#4B5162]" />
           <select
             aria-label="İşlem türüne göre filtrele"
             value={actionFilter}
@@ -148,7 +150,7 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ refreshTrigger }) 
               setPage(1);
               setActionFilter(e.target.value);
             }}
-            className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
+            className="py-2 px-3 rounded-lg border border-[#DAD6CC] bg-white text-xs font-semibold text-[#111318]"
           >
             {ACTION_OPTIONS.map((opt) => (
               <option key={opt.value || 'all-actions'} value={opt.value}>
@@ -164,7 +166,7 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ refreshTrigger }) 
               setPage(1);
               setEntityFilter(e.target.value);
             }}
-            className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
+            className="py-2 px-3 rounded-lg border border-[#DAD6CC] bg-white text-xs font-semibold text-[#111318]"
           >
             {ENTITY_OPTIONS.map((opt) => (
               <option key={opt.value || 'all-entities'} value={opt.value}>
@@ -180,7 +182,7 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ refreshTrigger }) 
               setPage(1);
               setSortOrder(e.target.value as 'desc' | 'asc');
             }}
-            className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
+            className="py-2 px-3 rounded-lg border border-[#DAD6CC] bg-white text-xs font-semibold text-[#111318]"
           >
             <option value="desc">En Yeni Önce</option>
             <option value="asc">En Eski Önce</option>
@@ -189,7 +191,7 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ refreshTrigger }) 
           <button
             type="button"
             onClick={fetchLogs}
-            className="py-2 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+            className="py-2 px-3 rounded-lg border border-[#DAD6CC] bg-white hover:border-[#111318] text-xs font-semibold text-[#111318] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Yenile
           </button>
@@ -202,8 +204,8 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ refreshTrigger }) 
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+      <div className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#DAD6CC] bg-[#E8E5DD] flex flex-wrap items-center justify-between gap-2 text-xs text-[#4B5162]">
           <span>
             Toplam <strong>{total}</strong> denetim kaydı
           </span>
@@ -307,17 +309,17 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ refreshTrigger }) 
           </table>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-t border-[#DAD6CC] bg-[#E8E5DD] flex items-center justify-between gap-3">
           <button
             type="button"
             disabled={page <= 1 || loading}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="min-h-[38px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+            className="min-h-[38px] px-3.5 rounded-lg border border-[#DAD6CC] bg-[#FAF9F6] hover:border-[#111318] text-xs font-semibold text-[#111318] inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" /> Önceki
           </button>
 
-          <span className="text-xs font-semibold text-slate-600">
+          <span className="font-mono-code text-xs font-medium text-[#4B5162]">
             Gösterilen: {items.length} kayıt
           </span>
 
@@ -325,7 +327,7 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ refreshTrigger }) 
             type="button"
             disabled={!hasMore || loading}
             onClick={() => setPage((p) => p + 1)}
-            className="min-h-[38px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+            className="min-h-[38px] px-3.5 rounded-lg border border-[#DAD6CC] bg-[#FAF9F6] hover:border-[#111318] text-xs font-semibold text-[#111318] inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
           >
             Sonraki <ChevronRight className="w-4 h-4" />
           </button>
