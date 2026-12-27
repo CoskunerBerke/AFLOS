@@ -1,203 +1,363 @@
 import React from 'react';
-import {
-  Activity,
-  ArrowRight,
-  Building2,
-  CheckCircle2,
-  ClipboardList,
-  Lock,
-  LogIn,
-  ShieldCheck,
-  Truck,
-  Users,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { ActiveTab } from '../types/api';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../utils/triage';
 import { ROLE_HOME_TAB } from '../utils/rbac';
+import { SEEDED_ZONES } from '../data/mockSeedData';
 
 interface HomeOverviewProps {
   onSelectTab: (tab: ActiveTab) => void;
   onOpenLogin: () => void;
 }
 
+const SYSTEM_LAYERS = [
+  {
+    index: '01',
+    title: 'Doğrulanmış Talep ve Triyaj',
+    detail: 'Yakın bölge mükerrer tespiti ve öncelik skorlaması',
+  },
+  {
+    index: '02',
+    title: 'Depo Hacim Kilidi (m³)',
+    detail: 'Eşzamanlı işlem korumalı stok rezervasyonu ve %20 kritik uyarı',
+  },
+  {
+    index: '03',
+    title: 'Zaman Dilimli Varış Kotası',
+    detail: 'Afet bölgesinde araç yığılmasını önleyen slot bazlı sevk emri',
+  },
+  {
+    index: '04',
+    title: 'Değiştirilemez Denetim Kaydı',
+    detail: 'Tüm onay, sevkiyat ve kapasite hareketleri için kronolojik iz',
+  },
+];
+
+const CORE_PRINCIPLES = [
+  {
+    index: '01',
+    title: 'Sahte İhbar Koruması',
+    desc: 'Tüm vatandaş ve personel bildirimleri doğrulanmış hesaplar üzerinden alınır. Her talep koordinatör onayından geçmeden sevkiyata dönüştürülmez.',
+  },
+  {
+    index: '02',
+    title: 'Rol Bazlı Yetki Ayrımı',
+    desc: 'Vatandaş, koordinatör, sürücü ve depo sorumlusu yalnızca kendi yetki alanındaki ekranları görür ve yalnızca kendi rolüne tanımlı işlemleri yürütür.',
+  },
+  {
+    index: '03',
+    title: 'Doğrulanmış Saha Teslimatı',
+    desc: 'Yükleme zaman dilimleriyle depo yığılması önlenir; teslimatlar araç plakası ve doğrulama koduyla kayıt altına alınır.',
+  },
+];
+
+const ROLES_OVERVIEW = [
+  {
+    index: '01',
+    tag: 'SAHA BİLDİRİMİ',
+    title: 'Vatandaş ve Bölge Temsilcisi',
+    desc: 'Doğrulanmış hesapla giriş yaparak afet sonrası gıda, su, barınma ve tıbbi yardım taleplerini iletir, takip koduyla sevkiyat durumunu izler.',
+  },
+  {
+    index: '02',
+    tag: 'KRİZ MASASI',
+    title: 'Kriz Koordinatörü',
+    desc: 'Gelen ihbarları inceler, sahte veya mükerrer bildirimleri eler, öncelikli taleplere depo, araç ve varış zaman dilimi atayarak sevk emri oluşturur.',
+  },
+  {
+    index: '03',
+    tag: 'FİLO SEVKİYATI',
+    title: 'Taşıyıcı ve Saha Sürücüsü',
+    desc: 'Yalnızca kendisine atanan sevkiyat görevlerini ve yükleme bilgilerini görür, yola çıkış ve plaka kodlu teslimat doğrulamasını kaydeder.',
+  },
+  {
+    index: '04',
+    tag: 'STOK VE HACİM',
+    title: 'Depo Sorumlusu ve Saha Ekibi',
+    desc: 'Bölgesel depoların hacim doluluk oranlarını, %20 altındaki kritik stok kalemlerini ve sahaya inen yardımların akışını anlık takip eder.',
+  },
+];
+
+const WORKFLOW_STEPS = [
+  { step: '01', label: 'Talep Kaydı', detail: 'Konum, kişi sayısı ve aciliyet bilgileri ile takip kodu üretilir.' },
+  { step: '02', label: 'Koordinatör Teyidi', detail: 'İhbar doğrulandıktan sonra öncelik sırasına göre sevk kuyruğuna alınır.' },
+  { step: '03', label: 'Kota Kontrollü Sevk', detail: 'Müsait araç, kaynak depo ve bölge varış zaman dilimi tek adımda bağlanır.' },
+  { step: '04', label: 'Plaka Kodlu Teslim', detail: 'Sürücü yola çıkış ve teslimat kanıtını işler, kayıt denetim izine düşer.' },
+];
+
 export const HomeOverview: React.FC<HomeOverviewProps> = ({ onSelectTab, onOpenLogin }) => {
   const { user } = useAuth();
 
-  const rolesOverview = [
-    {
-      icon: <ClipboardList className="w-5 h-5 text-[#DC2626]" />,
-      title: 'Vatandaş ve Bölge Temsilcisi',
-      desc: 'Doğrulanmış hesapla giriş yaparak afet sonrası gıda, su, barınma ve tıbbi yardım taleplerini iletir, takip koduyla sevkiyat durumunu izler.',
-    },
-    {
-      icon: <Activity className="w-5 h-5 text-[#2563EB]" />,
-      title: 'Kriz Koordinatörü',
-      desc: 'Gelen ihbarları inceler, sahte veya mükerrer bildirimleri eler, öncelikli taleplere depo ve araç atayarak sevk emri oluşturur.',
-    },
-    {
-      icon: <Truck className="w-5 h-5 text-[#D97706]" />,
-      title: 'Taşıyıcı ve Saha Sürücüsü',
-      desc: 'Yalnızca kendisine atanan sevkiyat görevlerini ve yükleme saatlerini görür, yola çıkış ve teslimat doğrulamasını kaydeder.',
-    },
-    {
-      icon: <Building2 className="w-5 h-5 text-[#16A34A]" />,
-      title: 'Depo Sorumlusu ve Saha Ekibi',
-      desc: 'Bölgesel depoların hacim doluluk oranlarını, kritik stok seviyelerini ve sahaya inen yardımların teslimini anlık takip eder.',
-    },
-  ];
-
   return (
-    <div className="space-y-10">
-      {/* Institutional Landing Hero */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A] text-white p-7 sm:p-12 shadow-lg border border-slate-800">
-        <div className="max-w-3xl space-y-5 relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 text-xs font-bold">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Afet Sonrası Doğrulanmış Yardım ve Lojistik Koordinasyonu
-          </div>
+    <div className="w-full">
+      {/* Full-bleed dark editorial hero */}
+      <section className="relative bg-[#0B0D12] text-[#FAF9F6] overflow-hidden border-b border-white/10">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.06]"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
+            backgroundSize: '64px 64px',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 78% 24%, rgba(200, 30, 30, 0.14), transparent 46%)',
+          }}
+        />
 
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-            Felaket sonrası yardımları hızlı, düzenli ve güvenilir biçimde koordine edin.
-          </h1>
-
-          <p className="text-sm sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-            AFLOS; afet sonrası yardım ihtiyaçlarının doğrulanmış hesaplarla toplanmasını, sahte ve
-            mükerrer ihbarların engellenmesini, bölgesel depoların ve taşıyıcı filoların tek merkezden
-            yönetilmesini sağlar.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            {user ? (
-              <button
-                type="button"
-                onClick={() => onSelectTab(ROLE_HOME_TAB[user.role])}
-                className="min-h-[52px] px-6 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold text-sm inline-flex items-center gap-2 shadow-md transition-colors cursor-pointer"
-              >
-                {ROLE_LABELS[user.role]} Paneline Geç <ArrowRight className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenLogin}
-                className="min-h-[52px] px-6 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold text-sm inline-flex items-center gap-2 shadow-md transition-colors cursor-pointer"
-              >
-                <LogIn className="w-4 h-4" />
-                Giriş Yap veya Kayıt Ol
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onSelectTab('about')}
-              className="min-h-[52px] px-6 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              Hakkımızda
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onSelectTab('contact')}
-              className="min-h-[52px] px-5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              İletişim
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Why Verified Access & Anti-Fake Report Architecture */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-3">
-          <div className="w-11 h-11 rounded-xl bg-red-50 border border-red-200 text-[#DC2626] flex items-center justify-center">
-            <Lock className="w-5 h-5" />
-          </div>
-          <h2 className="text-base font-extrabold text-slate-900">Sahte İhbar Koruması</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            Tüm vatandaş ve personel bildirimleri doğrulanmış hesaplar üzerinden alınır. Her talep
-            koordinatör onayından geçmeden sevkiyata dönüştürülmez.
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-3">
-          <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-[#2563EB] flex items-center justify-center">
-            <Users className="w-5 h-5" />
-          </div>
-          <h2 className="text-base font-extrabold text-slate-900">Rol Bazlı Yetki Ayrımı</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            Vatandaş, koordinatör, sürücü ve depo sorumlusu yalnızca kendi yetki alanındaki
-            ekranları görür ve yalnızca kendi rolüne tanımlı işlemleri gerçekleştirebilir.
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-3">
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 text-[#16A34A] flex items-center justify-center">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-          <h2 className="text-base font-extrabold text-slate-900">Doğrulanmış Saha Teslimatı</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            Yükleme zaman dilimleriyle depo yığılması önlenir; teslimatlar araç plakası ve doğrulama
-            koduyla kayıt altına alınır.
-          </p>
-        </div>
-      </section>
-
-      {/* Operational Roles Overview */}
-      <section className="space-y-5">
-        <div className="text-center max-w-2xl mx-auto">
-          <h2 className="text-2xl font-extrabold text-slate-900">Platform Kullanıcı Rolleri</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Giriş yaptığınız hesap türüne göre size özel operasyon ekranı otomatik açılır.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {rolesOverview.map((r) => (
-            <div
-              key={r.title}
-              className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex items-start gap-4"
-            >
-              <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0">
-                {r.icon}
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-14 lg:pt-24 lg:pb-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-end">
+            <div className="lg:col-span-7 space-y-6">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-px bg-[#E53935]" />
+                <span className="font-mono-code text-xs uppercase tracking-[0.2em] text-white/70">
+                  Afet Lojistiği ve Yardım Koordinasyonu
+                </span>
               </div>
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">{r.title}</h3>
-                <p className="text-sm text-slate-600 mt-1 leading-relaxed">{r.desc}</p>
+
+              <h1 className="text-4xl sm:text-5xl lg:text-[56px] font-bold tracking-tight leading-[1.06] text-[#FAF9F6]">
+                Afet sonrası yardımları tek merkezden, doğrulanmış veriyle koordine edin.
+              </h1>
+
+              <p className="text-base sm:text-lg text-white/65 leading-relaxed max-w-2xl">
+                AFLOS; yardım taleplerinin doğrulanmış hesaplarla toplanmasını, mükerrer ihbarların
+                elenmesini, bölgesel depo kapasitelerinin ve taşıyıcı filoların çakışmasız
+                yönetilmesini sağlar.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab(ROLE_HOME_TAB[user.role])}
+                    className="min-h-[48px] px-6 rounded-lg bg-[#FAF9F6] hover:bg-white text-[#111318] font-semibold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {ROLE_LABELS[user.role]} Paneline Geç <ArrowRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenLogin}
+                    className="min-h-[48px] px-6 rounded-lg bg-[#FAF9F6] hover:bg-white text-[#111318] font-semibold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    Giriş Yap veya Kayıt Ol <ArrowRight className="w-4 h-4" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('about')}
+                  className="min-h-[48px] px-6 rounded-lg bg-white/5 hover:bg-white/10 border border-white/20 text-white font-medium text-sm transition-colors cursor-pointer"
+                >
+                  Hakkımızda
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('contact')}
+                  className="min-h-[48px] px-5 rounded-lg text-white/70 hover:text-white font-medium text-sm transition-colors cursor-pointer"
+                >
+                  İletişim
+                </button>
               </div>
             </div>
-          ))}
+
+            <div className="lg:col-span-5">
+              <div className="rounded-xl bg-[#13161E] border border-white/10 overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
+                  <span className="font-mono-code text-[11px] uppercase tracking-[0.16em] text-white/50">
+                    Operasyon Mimarisi
+                  </span>
+                  <span className="font-mono-code text-[11px] text-emerald-400">AKTİF</span>
+                </div>
+                <div className="divide-y divide-white/10">
+                  {SYSTEM_LAYERS.map((layer) => (
+                    <div key={layer.index} className="px-5 py-4 flex items-start gap-4">
+                      <span className="font-mono-code text-xs font-semibold text-[#E53935] pt-0.5 shrink-0">
+                        {layer.index}
+                      </span>
+                      <div>
+                        <div className="text-sm font-semibold text-[#FAF9F6]">{layer.title}</div>
+                        <div className="text-xs text-white/55 mt-0.5 leading-relaxed">
+                          {layer.detail}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-14 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4 font-mono-code text-[11px] uppercase tracking-[0.14em] text-white/45">
+            <span>5 Aktif Koridor · 6 Rol Bazlı Portal · PostGIS &amp; KVKK Uyumlu</span>
+            <span>7/24 Kriz Masası Koordinasyonu</span>
+          </div>
         </div>
       </section>
 
-      {/* Call To Action */}
-      <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-        <div className="space-y-2 max-w-2xl">
-          <h2 className="text-xl font-extrabold text-slate-900">
-            Canlı Harita ve Yardım Panellerine Erişin
-          </h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            İhtiyaç talebi bildirmek, canlı afet haritasını incelemek veya görevli operasyon
-            panellerine geçmek için hesabınızla giriş yapın.
-          </p>
+      {/* 01 / Core Principles on warm stone */}
+      <section className="bg-[#F2F0EA] py-20 border-b border-[#DAD6CC]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="max-w-2xl space-y-3">
+            <div className="flex items-center gap-3">
+              <span className="w-8 h-px bg-[#C81E1E]" />
+              <span className="font-mono-code text-xs uppercase tracking-[0.18em] text-[#4B5162]">
+                01 / Temel İlkeler
+              </span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl lg:text-[36px] font-bold tracking-tight text-[#111318]">
+              Doğrulama, Yetki ve İzlenebilirlik
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {CORE_PRINCIPLES.map((item) => (
+              <div
+                key={item.index}
+                className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] hover:border-[#111318]/45 p-7 flex flex-col justify-between space-y-5 transition-colors"
+              >
+                <div className="space-y-4">
+                  <div className="font-mono-code text-xs font-semibold tracking-[0.18em] text-[#C81E1E]">
+                    {item.index}
+                  </div>
+                  <h3 className="text-lg font-bold text-[#111318] tracking-tight">{item.title}</h3>
+                  <p className="text-sm text-[#4B5162] leading-relaxed">{item.desc}</p>
+                </div>
+                <div className="pt-4 border-t border-[#E5E1D8] font-mono-code text-[11px] uppercase tracking-[0.14em] text-[#6E7485]">
+                  Sistem Standardı
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
+      </section>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={user ? () => onSelectTab(ROLE_HOME_TAB[user.role]) : onOpenLogin}
-            className="min-h-[48px] px-6 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold text-sm inline-flex items-center gap-2 cursor-pointer transition-colors"
-          >
-            <LogIn className="w-4 h-4" />
-            {user ? 'Panelime Git' : 'Giriş Yap'}
-          </button>
+      {/* 02 / Operational Roles on dark obsidian */}
+      <section className="bg-[#111318] text-[#FAF9F6] py-20 border-b border-white/10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-3 max-w-2xl">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-px bg-[#E53935]" />
+                <span className="font-mono-code text-xs uppercase tracking-[0.18em] text-white/55">
+                  02 / Operasyonel Roller
+                </span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl lg:text-[36px] font-bold tracking-tight">
+                Platform Kullanıcı Rolleri
+              </h2>
+            </div>
+            <p className="text-sm text-white/55 max-w-md">
+              Giriş yaptığınız hesap türüne göre yalnızca yetkili olduğunuz operasyon ekranları
+              otomatik açılır.
+            </p>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => onSelectTab('contact')}
-            className="min-h-[48px] px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            İletişime Geç <ArrowRight className="w-4 h-4" />
-          </button>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {ROLES_OVERVIEW.map((role) => (
+              <div
+                key={role.index}
+                className="bg-[#161922] rounded-xl border border-white/10 hover:border-white/25 p-7 space-y-4 transition-colors"
+              >
+                <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
+                  <span className="font-mono-code text-xs font-semibold text-[#E53935]">
+                    {role.index}
+                  </span>
+                  <span className="font-mono-code text-[11px] uppercase tracking-[0.16em] text-white/45">
+                    {role.tag}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-[#FAF9F6] tracking-tight">{role.title}</h3>
+                <p className="text-sm text-white/65 leading-relaxed">{role.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 03 / Workflow & Access Band on deep stone */}
+      <section className="bg-[#E8E5DD] py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-px bg-[#C81E1E]" />
+                <span className="font-mono-code text-xs uppercase tracking-[0.18em] text-[#4B5162]">
+                  03 / Saha Akışı
+                </span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#111318]">
+                İhbar Anından Saha Teslimatına Dört Adım
+              </h2>
+            </div>
+
+            <div className="bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] divide-y divide-[#E5E1D8]">
+              {WORKFLOW_STEPS.map((item) => (
+                <div key={item.step} className="p-5 flex items-start gap-4">
+                  <span className="font-mono-code text-xs font-semibold text-[#C81E1E] pt-0.5 shrink-0">
+                    {item.step}
+                  </span>
+                  <div>
+                    <div className="text-sm font-bold text-[#111318]">{item.label}</div>
+                    <p className="text-xs sm:text-sm text-[#4B5162] mt-1 leading-relaxed">
+                      {item.detail}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 bg-[#FAF9F6] rounded-xl border border-[#DAD6CC] p-7 sm:p-8 space-y-6">
+            <div className="space-y-2">
+              <div className="font-mono-code text-[11px] uppercase tracking-[0.16em] text-[#C81E1E]">
+                Canlı Erişim
+              </div>
+              <h2 className="text-xl font-bold text-[#111318] tracking-tight">
+                Canlı Harita ve Yardım Panellerine Erişin
+              </h2>
+              <p className="text-sm text-[#4B5162] leading-relaxed">
+                İhtiyaç talebi bildirmek, canlı afet haritasını incelemek veya görevli operasyon
+                panellerine geçmek için hesabınızla giriş yapın.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={user ? () => onSelectTab(ROLE_HOME_TAB[user.role]) : onOpenLogin}
+                className="min-h-[46px] px-6 rounded-lg bg-[#111318] hover:bg-[#1E222B] text-[#FAF9F6] font-semibold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                {user ? 'Panelime Git' : 'Giriş Yap'} <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectTab('contact')}
+                className="min-h-[46px] px-5 rounded-lg border border-[#DAD6CC] bg-white hover:border-[#111318] text-[#111318] font-semibold text-sm transition-colors cursor-pointer"
+              >
+                İletişime Geç
+              </button>
+            </div>
+
+            <div className="pt-5 border-t border-[#E5E1D8] space-y-2">
+              <div className="font-mono-code text-[11px] uppercase tracking-[0.14em] text-[#6E7485]">
+                Kapsanan Lojistik Koridorları
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono-code text-xs text-[#111318]">
+                {SEEDED_ZONES.map((z) => (
+                  <span key={z.id}>{z.name}</span>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </div>
