@@ -23,7 +23,7 @@ html {
 
 html,
 body {
-  overflow-x: hidden;
+  overflow-x: clip;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background-color: var(--aflos-stone);
   color: var(--aflos-ink);

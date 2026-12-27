@@ -397,7 +397,7 @@ describe('AFLOS UI components rendering & interactive flows', () => {
 
     const headerBeforeScroll = container.querySelector('header');
     expect(headerBeforeScroll).not.toBeNull();
-    expect(headerBeforeScroll?.className).toContain('bg-[#0C0E12]/80');
+    expect(headerBeforeScroll?.className).toContain('bg-[#0B0D12]/95');
 
     // Scroll down past threshold to trigger warm stone navbar theme
     await act(async () => {
@@ -425,7 +425,7 @@ describe('AFLOS UI components rendering & interactive flows', () => {
       });
       window.dispatchEvent(new Event('scroll'));
     });
-    expect(headerBeforeScroll?.className).toContain('bg-[#0C0E12]/80');
+    expect(headerBeforeScroll?.className).toContain('bg-[#0B0D12]/95');
 
     // Authenticated Navbar on scrolled public tab + operational tab + logout
     await apiClient.login({ email: 'coordinator@aflos.org', password: DEMO_PASSWORD });
