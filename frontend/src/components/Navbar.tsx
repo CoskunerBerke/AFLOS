@@ -93,7 +93,7 @@ function getHeaderSurfaceClass(isPublicTab: boolean, isLightTheme: boolean): str
     return 'bg-[#F2F0EA]/95 text-[#111318] border-[#DAD6CC] shadow-xs';
   }
   if (isPublicTab) {
-    return 'bg-[#0C0E12]/80 text-[#FAF9F6] border-white/10';
+    return 'bg-[#0B0D12]/95 text-[#FAF9F6] border-white/10';
   }
   return 'bg-[#0C0E12]/95 text-[#FAF9F6] border-white/10';
 }
